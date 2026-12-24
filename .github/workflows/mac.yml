@@ -1,0 +1,80 @@
+name: Mac packages
+# Builds, signs and tries the two macOS versions, then adds each one to the release.
+# Apart from the others: GitHub is often short of Macs, and Ubuntu and Windows should not wait.
+# To try again: "Run workflow", or push any commit to a branch named claude/mac-...
+on:
+  push:
+    tags: ["v*"]
+    branches: ["claude/mac-*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, chip: Apple }
+          - { os: macos-15-intel, chip: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - id: version
+        run: |
+          # Un essai lancé à la main ou depuis une branche refait la dernière version publiée.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then ref=$GITHUB_REF_NAME
+          else ref=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName); fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.version.outputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller pillow
+      - run: python packaging/icon.py
+      - run: pyinstaller --noconfirm packaging/screenric.spec
+      - name: Sign the app
+        run: packaging/sign-mac.sh dist/ScreenRic.app
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+      - name: Build the disk image
+        run: |
+          mkdir dmg && cp -R dist/ScreenRic.app dmg/ && ln -s /Applications dmg/Applications
+          for i in 1 2 3; do hdiutil create -volname ScreenRic -srcfolder dmg -ov -format UDZO "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" && break; sleep 5; done
+      - name: Open the disk image, then record, edit and export with the app
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/screenric "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg"
+          cp -R /tmp/screenric/ScreenRic.app /Applications/
+          /Applications/ScreenRic.app/Contents/MacOS/ScreenRic --self-test "$PWD/check" > app.log 2>&1 &
+          app=$!
+          for i in $(seq 1 90); do kill -0 $app 2>/dev/null || break; sleep 2; done
+          kill $app 2>/dev/null || true
+          cat app.log check/log.txt
+          grep -qx OK check/log.txt
+      - name: Update it from inside the app
+        run: |
+          python packaging/fake-release.py "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" > /dev/null 2>&1 &
+          sleep 3
+          app=/Applications/ScreenRic.app/Contents/MacOS/ScreenRic
+          $app --update-test "$PWD/check" http://127.0.0.1:8000/abime; cat check/update.txt
+          ! grep -qx OK check/update.txt
+          $app --update-test "$PWD/check" http://127.0.0.1:8000/bon; cat check/update.txt
+          grep -qx OK check/update.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-mac-${{ matrix.chip }}
+          path: check/*.png
+      - name: Add it to the release
+        run: |
+          tag=v$(python -c "import screenric; print(screenric.__version__)")
+          for i in $(seq 1 40); do gh release view "$tag" > /dev/null 2>&1 && break; sleep 30; done
+          gh release upload "$tag" "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" --clobber
+          echo "Published ScreenRic-Mac-${{ matrix.chip }}.dmg in $tag"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,5 @@
 """Point d'entrée des versions Windows et macOS. `--self-test DOSSIER` filme, monte et exporte pour de vrai ;
-`--update-test DOSSIER` se fait passer pour une vieille version et prend la dernière publiée."""
+`--update-test DOSSIER ADRESSE` se met à jour depuis un faux site de versions (fake-release.py)."""
 import sys
 
 
@@ -57,7 +57,7 @@ def self_test(folder):
     return app.exec()
 
 
-def update_test(folder):
+def update_test(folder, releases):
     from pathlib import Path
 
     from PySide6.QtCore import QTimer
@@ -69,7 +69,7 @@ def update_test(folder):
     folder.mkdir(parents=True, exist_ok=True)
     log = open(folder / "update.txt", "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - ouvert jusqu'à la fin
     app = QApplication(sys.argv[:1])
-    updater = updates.Updater(kind=updates.kind(), current="0.0.1")
+    updater = updates.Updater(kind=updates.kind(), releases=releases)
 
     def ready():
         print("signature vérifiée", file=log)
@@ -85,7 +85,7 @@ def update_test(folder):
 
 
 if "--update-test" in sys.argv:
-    sys.exit(update_test(sys.argv[-1]))
+    sys.exit(update_test(*sys.argv[-2:]))
 if "--self-test" in sys.argv:
     sys.exit(self_test(sys.argv[-1]))
 

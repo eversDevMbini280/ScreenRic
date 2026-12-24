@@ -1,5 +1,5 @@
 name: Packages
-# Builds the Ubuntu, Windows and macOS packages, and tries each one on a clean machine.
+# Builds the Ubuntu and Windows packages, and tries each one on a clean machine. macOS: see mac.yml.
 # A tag "v..." also publishes it as a release.
 on:
   push:
@@ -101,23 +101,29 @@ jobs:
           $done = $app.WaitForExit(180000)
           Get-Content check\log.txt
           if (-not $done -or -not (Select-String -Quiet "^OK$" check\log.txt)) { exit 1 }
-      - name: Update it to the published version, then reopen after an update
+      - name: Update it from inside the app
         shell: pwsh
         run: |
-          $exe = "$env:LOCALAPPDATA\Programs\ScreenRic\ScreenRic.exe"
-          $latest = ((Invoke-WebRequest -Method Head https://github.com/${{ github.repository }}/releases/latest).BaseResponse.RequestMessage.RequestUri -split "/v")[-1]
-          $app = Start-Process -PassThru $exe "--update-test $pwd\check"
-          $null = $app.WaitForExit(170000)
-          Get-Content check\update.txt
-          if (-not (Select-String -Quiet "^OK$" check\update.txt)) { exit 1 }
-          foreach ($i in 1..60) { if ((Get-Item $exe -ErrorAction Ignore).VersionInfo.FileVersion -eq $latest) { break }; Start-Sleep 2 }
-          Write-Host "Installed: $((Get-Item $exe).VersionInfo.FileVersion), published: $latest"
-          if ((Get-Item $exe).VersionInfo.FileVersion -ne $latest) { exit 1 }
-          while (Get-Process ScreenRic-Windows* -ErrorAction Ignore) { Start-Sleep 1 }
-          Get-Process ScreenRic -ErrorAction Ignore | Stop-Process -Force
-          Start-Process -Wait dist\ScreenRic-Windows.exe "/SILENT /SUPPRESSMSGBOXES /FORCECLOSEAPPLICATIONS /RELAUNCH=1"
+          $home_ = "$env:LOCALAPPDATA\Programs\ScreenRic"
+          Start-Process -NoNewWindow python "packaging\fake-release.py dist\ScreenRic-Windows.exe"
           Start-Sleep 5
-          if (-not (Get-Process ScreenRic -ErrorAction Ignore)) { Write-Host "Not reopened"; exit 1 }
+          function Update($site) {
+            $app = Start-Process -PassThru "$home_\ScreenRic.exe" "--update-test $pwd\check http://127.0.0.1:8000/$site"
+            $null = $app.WaitForExit(170000)
+            Get-Content check\update.txt | Out-Host
+            Select-String -Quiet "^OK$" check\update.txt
+          }
+          if (Update "abime") { Write-Host "A modified file was accepted"; exit 1 }
+          if (-not (Select-String -Quiet "signature" check\update.txt)) { exit 1 }
+          Remove-Item "$home_\_internal\LICENSE"
+          if (-not (Update "bon")) { exit 1 }
+          foreach ($i in 1..60) {
+            $done = (Test-Path "$home_\_internal\LICENSE") -and (Get-Process ScreenRic -ErrorAction Ignore)
+            if ($done) { break }
+            Start-Sleep 2
+          }
+          Write-Host "Installed and reopened: $([bool]$done)"
+          if (-not $done) { exit 1 }
           Get-Process ScreenRic | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         if: always()
@@ -128,59 +134,9 @@ jobs:
         with:
           name: package-windows
           path: dist/ScreenRic-Windows.exe
-  mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, chip: Apple }
-          - { os: macos-15-intel, chip: Intel }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install . pyinstaller pillow
-      - run: python packaging/icon.py
-      - run: pyinstaller --noconfirm packaging/screenric.spec
-      - name: Sign the app
-        run: packaging/sign-mac.sh dist/ScreenRic.app
-        env:
-          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
-          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-      - name: Build the disk image
-        run: |
-          mkdir dmg && cp -R dist/ScreenRic.app dmg/ && ln -s /Applications dmg/Applications
-          for i in 1 2 3; do hdiutil create -volname ScreenRic -srcfolder dmg -ov -format UDZO "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" && break; sleep 5; done
-      - name: Open the disk image, then record, edit and export with the app
-        run: |
-          hdiutil attach -nobrowse -mountpoint /tmp/screenric "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg"
-          cp -R /tmp/screenric/ScreenRic.app /Applications/
-          /Applications/ScreenRic.app/Contents/MacOS/ScreenRic --self-test "$PWD/check" > app.log 2>&1 &
-          app=$!
-          for i in $(seq 1 90); do kill -0 $app 2>/dev/null || break; sleep 2; done
-          kill $app 2>/dev/null || true
-          cat app.log check/log.txt
-          grep -qx OK check/log.txt
-      - name: Download the published version and check its signature
-        run: |
-          /Applications/ScreenRic.app/Contents/MacOS/ScreenRic --update-test "$PWD/check"
-          cat check/update.txt
-          grep -qx OK check/update.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: check-mac-${{ matrix.chip }}
-          path: check/*.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: package-mac-${{ matrix.chip }}
-          path: dist/ScreenRic-Mac-${{ matrix.chip }}.dmg
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [deb, windows, mac]
+    needs: [deb, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -189,6 +145,10 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: dist
+      - name: Keep the previous Mac files until mac.yml replaces them
+        run: gh release download --pattern "*.dmg" --dir dist
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Build the signed Ubuntu repository
         run: sudo apt-get install -y apt-utils && packaging/build-repo.sh dist
         env:
