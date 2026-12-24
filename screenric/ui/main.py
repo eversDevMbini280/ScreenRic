@@ -15,6 +15,7 @@ from .editor import Editor
 from .floating import ControlBar, WebcamBubble
 from .glass import confirm, tell
 from .home import RESERVE, Home, free_space, library
+from .window import Shell
 
 
 class MainWindow(QMainWindow):
@@ -25,7 +26,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(QSize(960, 600))
         self.recorder = self.bar = self.bubble = self.editor = None
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
+        self.setWindowFlag(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)  # pour les coins arrondis
+        self.shell = Shell(self, self.stack)
+        self.setCentralWidget(self.shell)
         self.home = Home()
         self.home.record.record_clicked.connect(self.record)
         self.home.record.pause_clicked.connect(self._toggle_pause)
@@ -144,7 +148,8 @@ class MainWindow(QMainWindow):
             self.recorder = None
         self.home.set_state("idle")
         self.home.record.set_time("00:00")
-        self.showNormal()
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)  # garde le mode agrandi
+        self.show()
         self.raise_()
         self.activateWindow()
 

@@ -20,7 +20,7 @@ HERE = Path(__file__).parent.as_posix()
 QSS = f"""
 * {{ color: {TEXT}; font-family: "Ubuntu Sans", "Inter", "Segoe UI", "Helvetica Neue", "Noto Sans";
   font-size: 13px; font-weight: 400; }}
-QMainWindow {{ background: {BG}; }}
+QMainWindow {{ background: transparent; }}
 QLabel {{ background: transparent; }}
 QLabel[role="title"] {{ font-size: 21px; font-weight: 600; }}
 QLabel[role="heading"] {{ font-size: 15px; font-weight: 600; }}

@@ -262,7 +262,49 @@ def test_f11_toggles_fullscreen():
     window.activateWindow()
     wait(window.isActiveWindow)
     QTest.keyClick(window, Qt.Key_F11)
-    assert window.isFullScreen()
+    assert window.isFullScreen() and not window.shell.head.isVisible()
     QTest.keyClick(window, Qt.Key_Escape)
-    assert not window.isFullScreen()
+    assert not window.isFullScreen() and window.shell.head.isVisible()
+    window.close()
+
+
+def test_title_bar_buttons():
+    from screenric.ui.main import MainWindow
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    window = MainWindow()
+    window.show()
+    minimize, maximize, close = window.shell.bar.buttons
+    maximize.click()
+    assert window.isMaximized() and maximize.toolTip() == "Rétablir la taille"
+    QTest.mouseDClick(window.shell.bar, Qt.LeftButton, pos=QPoint(200, 20))
+    assert not window.isMaximized()
+    minimize.click()
+    assert window.isMinimized()
+    window.showNormal()
+    close.click()
+    assert not window.isVisible()
+
+
+def test_title_bar_drags_and_edges_resize_the_window():
+    from screenric.ui.main import MainWindow
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    window = MainWindow()
+    window.show()
+    asked = []
+
+    class Handle:
+        def startSystemMove(self):
+            asked.append("move")
+
+        def startSystemResize(self, edges):
+            asked.append(edges)
+
+    window.windowHandle = Handle
+    bar = window.shell.bar
+    QTest.mousePress(bar, Qt.LeftButton, pos=QPoint(200, 20))
+    QTest.mouseMove(bar, QPoint(240, 30))
+    QTest.mouseRelease(bar, Qt.LeftButton, pos=QPoint(240, 30))
+    corner = window.shell.childAt(window.shell.width() - 2, window.shell.height() - 2)
+    QTest.mousePress(corner, Qt.LeftButton)
+    assert asked == ["move", Qt.RightEdge | Qt.BottomEdge]
     window.close()

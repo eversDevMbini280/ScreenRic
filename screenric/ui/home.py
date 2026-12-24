@@ -120,7 +120,7 @@ class Home(Backdrop):
         super().__init__()
         self.settings = QSettings("ScreenRic", "ScreenRic")
         row = QHBoxLayout(self)
-        row.setContentsMargins(24, 24, 24, 24)
+        row.setContentsMargins(24, 14, 24, 22)
         row.setSpacing(24)
         row.addWidget(self._studio())
         row.addLayout(self._videos(), 1)

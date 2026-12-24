@@ -70,7 +70,7 @@ class Editor(Backdrop):
         self.voice_timer.timeout.connect(self.prepare)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 12)
+        root.setContentsMargins(16, 8, 16, 12)
         root.setSpacing(10)
         root.addLayout(self._top())
         middle = QHBoxLayout()

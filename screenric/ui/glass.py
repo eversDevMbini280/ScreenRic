@@ -58,6 +58,18 @@ def backdrop(w, h, calm):
     return pix, small
 
 
+def page_of(widget):
+    """Dans la fenêtre de `widget`, l'élément le plus haut qui porte un fond."""
+    found = None
+    while widget:
+        if hasattr(widget, "layers"):
+            found = widget
+        if widget.isWindow():
+            break
+        widget = widget.parentWidget()
+    return found
+
+
 class Backdrop(QWidget):
     """Page ou fenêtre qui porte le fond lumineux."""
     calm = False
@@ -66,14 +78,14 @@ class Backdrop(QWidget):
         return backdrop(max(1, self.width()), max(1, self.height()), self.calm)
 
     def paintEvent(self, e):
+        if page_of(self) is not self:
+            return  # la fenêtre a déjà peint le fond
         QPainter(self).drawPixmap(e.rect(), self.layers()[0], e.rect())
 
 
 def frost(p, area, shape, widget, tint=178):
     """Peint dans `shape` le fond flouté de la page qui contient `widget`."""
-    page = widget
-    while page and not hasattr(page, "layers"):
-        page = page.parentWidget()
+    page = page_of(widget)
     p.save()
     p.setClipPath(shape, Qt.IntersectClip)
     if page:
@@ -85,9 +97,9 @@ def frost(p, area, shape, widget, tint=178):
 class Glass(QFrame):
     """Panneau de verre dépoli : montre le fond de sa page, flouté et légèrement teinté."""
 
-    def __init__(self, radius=16):
+    def __init__(self, radius=16, tint=178):
         super().__init__()
-        self.radius = radius
+        self.radius, self.tint = radius, tint
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -95,7 +107,7 @@ class Glass(QFrame):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         shape = QPainterPath()
         shape.addRoundedRect(r, self.radius, self.radius)
-        frost(p, e.rect(), shape, self)
+        frost(p, e.rect(), shape, self, self.tint)
         p.setClipPath(shape)
         shine = QLinearGradient(0, 0, 0, self.height())
         shine.setColorAt(0, QColor(255, 255, 255, 34))
