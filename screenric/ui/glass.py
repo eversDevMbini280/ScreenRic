@@ -97,9 +97,9 @@ def frost(p, area, shape, widget, tint=178):
 class Glass(QFrame):
     """Panneau de verre dépoli : montre le fond de sa page, flouté et légèrement teinté."""
 
-    def __init__(self, radius=16, tint=178):
+    def __init__(self, radius=16):
         super().__init__()
-        self.radius, self.tint = radius, tint
+        self.radius = radius
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -107,7 +107,7 @@ class Glass(QFrame):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         shape = QPainterPath()
         shape.addRoundedRect(r, self.radius, self.radius)
-        frost(p, e.rect(), shape, self, self.tint)
+        frost(p, e.rect(), shape, self)
         p.setClipPath(shape)
         shine = QLinearGradient(0, 0, 0, self.height())
         shine.setColorAt(0, QColor(255, 255, 255, 34))

@@ -262,9 +262,9 @@ def test_f11_toggles_fullscreen():
     window.activateWindow()
     wait(window.isActiveWindow)
     QTest.keyClick(window, Qt.Key_F11)
-    assert window.isFullScreen() and not window.shell.head.isVisible()
+    assert window.isFullScreen() and not window.shell.bar.isVisible()
     QTest.keyClick(window, Qt.Key_Escape)
-    assert not window.isFullScreen() and window.shell.head.isVisible()
+    assert not window.isFullScreen() and window.shell.bar.isVisible()
     window.close()
 
 

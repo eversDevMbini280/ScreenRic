@@ -1,22 +1,24 @@
 """Habillage de la fenêtre : barre de titre en verre, coins arrondis, bords à saisir."""
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from . import theme
-from .glass import Backdrop, Glass
+from .glass import Backdrop
 
 MAKER = "Mokuno Informatics"
 RADIUS = 14
+HEAD, CARD = 42, 28  # hauteur de la barre, arrondi de la carte posée dessous
 
 
 class WindowButton(QAbstractButton):
-    """Pastille de verre. `kind` : minimize, maximize ou close."""
+    """Pastille de couleur. `kind` : minimize, maximize ou close."""
+    COLORS = {"minimize": "#FFA62B", "maximize": "#2FCB55", "close": "#F5332C"}
 
     def __init__(self, kind, tip, action):
         super().__init__(toolTip=tip, accessibleName=tip)
         self.kind = kind
-        self.setFixedSize(26, 26)
+        self.setFixedSize(28, 28)
         self.setFocusPolicy(Qt.NoFocus)  # comme toute barre de titre : Alt+F4 au clavier
         self.setAttribute(Qt.WA_Hover)
         self.setCursor(Qt.PointingHandCursor)
@@ -25,32 +27,40 @@ class WindowButton(QAbstractButton):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        hot, down = self.underMouse(), self.isDown()
-        if self.kind == "close" and hot:
-            fill = QColor(theme.DEEP).darker(115) if down else QColor(theme.DEEP)
-        else:
-            fill = QColor(255, 255, 255, 26 if down else 72 if hot else 34)
-        p.setPen(QPen(QColor(255, 255, 255, 130 if hot else 80), 1))
-        p.setBrush(fill)
-        p.drawEllipse(QRectF(1.5, 1.5, 23, 23))
-        p.setPen(QPen(QColor(theme.TEXT), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.translate(14, 14)
+        color = QColor(self.COLORS[self.kind])
+        if self.isDown():
+            color = color.darker(125)
+        elif self.underMouse():
+            p.setPen(Qt.NoPen)
+            halo = QColor(color)
+            halo.setAlpha(80)
+            p.setBrush(halo)
+            p.drawEllipse(QPointF(0, 0), 13, 13)
+        shine = QLinearGradient(0, -9, 0, 9)
+        shine.setColorAt(0, color.lighter(118))
+        shine.setColorAt(1, color)
+        p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+        p.setBrush(shine)
+        p.drawEllipse(QPointF(0, 0), 9, 9)
+        p.setPen(QPen(QColor(30, 12, 30, 215), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         if self.kind == "minimize":
-            p.drawLine(QPointF(9, 13), QPointF(17, 13))
+            p.drawLine(QPointF(-3.6, 0), QPointF(3.6, 0))
         elif self.kind == "close":
-            p.drawLine(QPointF(9.7, 9.7), QPointF(16.3, 16.3))
-            p.drawLine(QPointF(16.3, 9.7), QPointF(9.7, 16.3))
+            p.drawLine(QPointF(-2.8, -2.8), QPointF(2.8, 2.8))
+            p.drawLine(QPointF(2.8, -2.8), QPointF(-2.8, 2.8))
         elif self.window().isMaximized():  # deux cadres : revenir à la taille d'avant
-            p.drawRoundedRect(QRectF(8.8, 11, 6.2, 6.2), 1.5, 1.5)
-            p.drawPolyline([QPointF(11.2, 8.8), QPointF(17.2, 8.8), QPointF(17.2, 14.8)])
+            p.drawRoundedRect(QRectF(-3.8, -1.6, 5.2, 5.2), 1, 1)
+            p.drawPolyline([QPointF(-1.4, -3.8), QPointF(3.8, -3.8), QPointF(3.8, 1.4)])
         else:
-            p.drawRoundedRect(QRectF(9.2, 9.2, 7.6, 7.6), 2, 2)
+            p.drawRoundedRect(QRectF(-3.2, -3.2, 6.4, 6.4), 1.5, 1.5)
 
 
-class TitleBar(Glass):
+class TitleBar(QWidget):
     def __init__(self, window):
-        super().__init__(20, tint=105)
-        self.setFixedHeight(40)
+        super().__init__()
+        self.setFixedHeight(HEAD)
         name, maker = QLabel("ScreenRic"), QLabel(f"par {MAKER}")
         name.setStyleSheet("font-size: 14px; font-weight: 600;")
         maker.setStyleSheet("color: #E6FFFFFF; font-size: 12px;")
@@ -63,9 +73,9 @@ class TitleBar(Glass):
             WindowButton("maximize", "Agrandir", self.toggle),
             WindowButton("close", "Fermer", window.close)]
         row = QHBoxLayout(self)
-        row.setContentsMargins(10, 0, 8, 0)
-        row.setSpacing(7)
-        row.addSpacing(3 * 26 + 2 * 7)  # équilibre les boutons : le nom reste au centre
+        row.setContentsMargins(12, 0, 12, 0)
+        row.setSpacing(6)
+        row.addSpacing(3 * 28 + 2 * 6)  # équilibre les boutons : le nom reste au centre
         row.addStretch()
         for w in (mark, name, maker):
             row.addWidget(w)
@@ -124,7 +134,7 @@ class Grip(QWidget):
 
 
 class Shell(Backdrop):
-    """Contenu de la fenêtre : un seul fond lumineux derrière la barre de titre et les pages."""
+    """Une base de verre sombre, qui porte le nom, et la page posée dessus comme une carte."""
 
     def __init__(self, window, stack):
         super().__init__()
@@ -133,11 +143,7 @@ class Shell(Backdrop):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
-        self.head = QWidget()
-        inner = QHBoxLayout(self.head)
-        inner.setContentsMargins(10, 8, 10, 0)
-        inner.addWidget(self.bar)
-        box.addWidget(self.head)
+        box.addWidget(self.bar)
         box.addWidget(stack, 1)
         self.grips = [Grip(self, edges) for edges in Grip.CURSORS]
         stack.currentChanged.connect(self._page)
@@ -149,7 +155,7 @@ class Shell(Backdrop):
 
     def eventFilter(self, window, e):
         if e.type() == QEvent.WindowStateChange:
-            self.head.setVisible(not window.isFullScreen())
+            self.bar.setVisible(not window.isFullScreen())
             whole = window.isFullScreen() or window.isMaximized()
             for g in self.grips:
                 g.setVisible(not whole)
@@ -166,14 +172,39 @@ class Shell(Backdrop):
 
     def paintEvent(self, e):
         p = QPainter(self)
-        if self.window().isFullScreen() or self.window().isMaximized():
-            p.drawPixmap(e.rect(), self.layers()[0], e.rect())
+        light, blurred = self.layers()
+        window, area = self.window(), e.rect()
+        inside = self.rect().adjusted(RADIUS, HEAD + CARD, -RADIUS, -RADIUS)
+        if window.isFullScreen() or inside.contains(area):  # cas courant pendant la lecture
+            p.drawPixmap(area, light, area)
             return
         p.setRenderHint(QPainter.Antialiasing)
+        whole = QRectF(self.rect())
         shape = QPainterPath()
-        shape.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
+        if window.isMaximized():
+            shape.addRect(whole)
+        else:
+            shape.addRoundedRect(whole.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
         p.setClipPath(shape)
-        p.drawPixmap(e.rect(), self.layers()[0], e.rect())
+        p.drawPixmap(area, blurred, area)
+        p.fillRect(area, QColor(12, 6, 26, 168))
+
+        card = QPainterPath()  # déborde en bas : seuls les coins du haut s'arrondissent
+        card.addRoundedRect(whole.adjusted(0.5, HEAD + 0.5, -0.5, 2 * CARD), CARD, CARD)
+        p.setBrush(Qt.NoBrush)
+        for k in range(6, 0, -1):  # ombre douce de la carte sur la base
+            p.setPen(QPen(QColor(0, 0, 0, 16), 2 * k))
+            p.drawPath(card)
+        p.save()
+        p.setClipPath(card, Qt.IntersectClip)
+        p.drawPixmap(area, light, area)
+        p.restore()
+        edge = QLinearGradient(0, HEAD, 0, HEAD + 3 * CARD)  # la lumière accroche l'arête du haut
+        edge.setColorAt(0, QColor(255, 255, 255, 120))
+        edge.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setPen(QPen(edge, 1))
+        p.drawPath(card)
         p.setClipping(False)
-        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
-        p.drawPath(shape)
+        if not window.isMaximized():
+            p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+            p.drawPath(shape)
