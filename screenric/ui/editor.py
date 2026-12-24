@@ -4,8 +4,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -14,6 +14,7 @@ from ..export import FORMATS, Cancelled, export
 from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
+from .glass import Backdrop, Dialog, Glass, Select, tell
 from .preview import Player, Preview
 from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
@@ -53,11 +54,12 @@ class TimelineArea(QScrollArea):
         e.ignore()  # les flèches déplacent la tête de lecture, pas la vue
 
 
-class Editor(QWidget):
+class Editor(Backdrop):
     closed = Signal()
+    calm = True  # un fond discret, pour ne pas fausser les couleurs de la vidéo
 
     def __init__(self, project):
-        super().__init__(objectName="page")
+        super().__init__()
         self.project = project
         self.player = Player(project)
         self.preview = Preview(self.player)
@@ -80,8 +82,12 @@ class Editor(QWidget):
         middle.addWidget(self.preview, 1)
         middle.addWidget(self._panel())
         root.addLayout(middle, 1)
-        root.addLayout(self._tools())
-        root.addLayout(self._bottom())
+        desk = Glass()
+        inner = QVBoxLayout(desk)
+        inner.setContentsMargins(14, 10, 14, 10)
+        inner.addLayout(self._tools())
+        inner.addLayout(self._bottom())
+        root.addWidget(desk)
 
         self.player.moved.connect(self._moved)
         self.player.state_changed.connect(self._play_state)
@@ -118,7 +124,7 @@ class Editor(QWidget):
     def _top(self):
         bar = QHBoxLayout()
         bar.addWidget(button("Mes vidéos", "back", "flat", clicked=self.closed.emit))
-        bar.addWidget(label(self.project.folder.name[:16], "heading"))
+        bar.addWidget(label(theme.spoken_date(self.project.folder.name), "heading"))
         bar.addStretch()
         self.status = label("", "muted")
         self.status.setWordWrap(False)
@@ -190,10 +196,10 @@ class Editor(QWidget):
 
     def _panel(self):
         self.sliders = []
-        panel = QFrame(objectName="panel")
-        panel.setFixedWidth(290)
+        panel = Glass()
+        panel.setFixedWidth(300)
         outer = QVBoxLayout(panel)
-        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setContentsMargins(8, 8, 8, 8)
         self.stack = QStackedWidget()
         outer.addWidget(self.stack)
 
@@ -235,7 +241,7 @@ class Editor(QWidget):
         inner = QVBoxLayout(self.text_options)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.addWidget(QLabel("Position"))
-        self.text_position = QComboBox(accessibleName="Position")
+        self.text_position = Select("Position")
         for name, key in (("En haut", "top"), ("Au centre", "center"), ("En bas", "bottom")):
             self.text_position.addItem(name, key)
         self.text_position.currentIndexChanged.connect(self._text_changed)
@@ -490,7 +496,7 @@ class Editor(QWidget):
         try:
             add()
         except (ValueError, OSError) as e:
-            QMessageBox.warning(self, "Ajout impossible", str(e))
+            tell(self, "Ajout impossible", str(e))
             return
         new = self.project.state()
         self.project.restore(state)
@@ -521,17 +527,14 @@ class Editor(QWidget):
         ExportDialog(self, self._copy()).exec()
 
 
-class ExportDialog(QDialog):
+class ExportDialog(Dialog):
     def __init__(self, parent, project):
-        super().__init__(parent)
+        super().__init__(parent, "Exporter la vidéo")
         self.project, self.task, self.cancel, self.output = project, None, False, None
-        self.setWindowTitle("Exporter la vidéo")
-        self.setMinimumWidth(420)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(24, 20, 24, 20)
-        box.setSpacing(10)
+        self.setMinimumWidth(480)
+        box = self.box
         box.addWidget(QLabel("Format"))
-        self.format = QComboBox(accessibleName="Format")
+        self.format = Select("Format")
         for key, text in FORMATS.items():
             self.format.addItem(text, key)
         box.addWidget(self.format)

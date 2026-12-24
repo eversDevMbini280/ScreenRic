@@ -1,0 +1,260 @@
+"""Accueil : choisir quoi enregistrer, retrouver ses vidéos."""
+import json
+import shutil
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtMultimedia import QMediaDevices
+from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView,
+                               QListWidget, QListWidgetItem, QPushButton, QStyle,
+                               QStyledItemDelegate, QVBoxLayout)
+
+from .. import capture
+from . import theme
+from .editor import button, folder_of, label
+from .glass import Backdrop, Glass, Tile, frost
+
+RESERVE = 1_000_000_000  # espace disque toujours laissé libre
+SOURCES = (("mic", "mic", "Mon micro", theme.MIC, True),
+           ("system", "speaker", "Le son du PC", theme.SYSTEM, True),
+           ("webcam", "video", "Ma webcam", theme.TITLE, False),
+           ("cursor", "cursor", "Le curseur", theme.MUSIC, True))
+QUALITIES = (("light", "Légère", "Environ 1 Go par heure"),
+             ("balanced", "Équilibrée", "Environ 2 Go par heure"),
+             ("sharp", "Très nette", "Environ 4 Go par heure"))
+PATH, COVER, LENGTH, WEIGHT = (Qt.UserRole + i for i in range(4))
+
+
+def library():
+    return Path(folder_of(QStandardPaths.MoviesLocation)) / "ScreenRic"
+
+
+def free_space(path):
+    while not path.exists():
+        path = path.parent
+    return shutil.disk_usage(path).free
+
+
+class Card(QStyledItemDelegate):
+    """Une vidéo : son image, sa durée, sa date."""
+
+    def paint(self, p, option, index):
+        p.save()
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        r = QRectF(option.rect).adjusted(7, 7, -7, -7)
+        selected = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        p.setPen(QPen(QColor(theme.TEXT) if selected else QColor(255, 255, 255, 60),
+                      2 if selected else 1))
+        body = QPainterPath()
+        body.addRoundedRect(r, 18, 18)
+        frost(p, option.rect, body, self.parent().viewport(), 110 if hover or selected else 150)
+        p.drawPath(body)
+        image = QRectF(r.left() + 8, r.top() + 8, r.width() - 16, (r.width() - 16) * 9 / 16)
+        clip = QPainterPath()
+        clip.addRoundedRect(image, 12, 12)
+        p.setClipPath(clip)
+        cover = index.data(COVER)
+        if cover and not cover.isNull():
+            k = max(image.width() / cover.width(), image.height() / cover.height())
+            w, h = image.width() / k, image.height() / k
+            p.drawPixmap(image, cover, QRectF((cover.width() - w) / 2, (cover.height() - h) / 2, w, h))
+        else:
+            fill = QLinearGradient(image.topLeft(), image.bottomRight())
+            fill.setColorAt(0, QColor("#F0338F"))
+            fill.setColorAt(1, QColor("#6A3DFF"))
+            p.fillRect(image, fill)
+            theme.icon("video", theme.TEXT).paint(
+                p, QRectF(image.center().x() - 18, image.center().y() - 18, 36, 36).toRect())
+        p.setClipping(False)
+        length = index.data(LENGTH)
+        badge = QRectF(0, 0, p.fontMetrics().horizontalAdvance(length) + 16, 24)
+        badge.moveBottomRight(image.bottomRight())
+        badge.translate(-8, -8)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(18, 10, 36, 215))
+        p.drawRoundedRect(badge, 8, 8)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(badge, Qt.AlignCenter, length)
+        line = QRectF(image.left() + 4, image.bottom() + 8, image.width() - 8, 24)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(line, Qt.AlignVCenter | Qt.AlignRight, index.data(WEIGHT))
+        font = p.font()
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(line, Qt.AlignVCenter | Qt.AlignLeft, index.data(Qt.DisplayRole))
+        p.restore()
+
+    def sizeHint(self, option, _index):
+        return option.widget.gridSize()
+
+
+class Library(QListWidget):
+    def __init__(self):
+        super().__init__(accessibleName="Mes vidéos")
+        self.setViewMode(QListView.IconMode)
+        self.setResizeMode(QListView.Adjust)
+        self.setMovement(QListView.Static)
+        self.setUniformItemSizes(True)
+        self.setMouseTracking(True)
+        self.setVerticalScrollMode(QListView.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setItemDelegate(Card(self))
+        self.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, e):
+        if e.type() == QEvent.Resize:
+            width = self.viewport().width() - 2
+            size = width // max(1, round(width / 270))
+            self.setGridSize(QSize(size, round((size - 30) * 9 / 16) + 62))
+        return super().eventFilter(watched, e)
+
+
+class Home(Backdrop):
+    record_clicked, open_clicked, trash_clicked = Signal(), Signal(), Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.settings = QSettings("ScreenRic", "ScreenRic")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(24, 24, 24, 24)
+        row.setSpacing(24)
+        row.addWidget(self._studio())
+        row.addLayout(self._videos(), 1)
+        self.refresh()
+
+    def _studio(self):
+        panel = Glass(26)
+        panel.setFixedWidth(348)
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(22, 22, 22, 22)
+        box.setSpacing(0)
+        brand = QHBoxLayout()
+        brand.setSpacing(12)
+        mark = QLabel()
+        picture = theme.logo(104)
+        picture.setDevicePixelRatio(2)
+        mark.setPixmap(picture)
+        brand.addWidget(mark)
+        brand.addWidget(label("ScreenRic", "title"), 1)
+        box.addLayout(brand)
+        box.addSpacing(20)
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        self.checks = {}
+        for i, (key, shape, text, color, default) in enumerate(SOURCES):
+            tile = Tile(shape, text, color)
+            tile.setChecked(self.settings.value(key, default, bool))
+            self.checks[key] = tile
+            grid.addWidget(tile, i // 2, i % 2)
+        if not QMediaDevices.videoInputs():
+            self.checks["webcam"].setChecked(False)
+            self.checks["webcam"].setEnabled(False)
+            self.checks["webcam"].setText("Aucune webcam")
+        box.addLayout(grid)
+        box.addSpacing(20)
+        box.addWidget(QLabel("Qualité de l'image"))
+        box.addSpacing(8)
+        segments = QHBoxLayout()
+        segments.setSpacing(6)
+        self.quality = QButtonGroup(self)
+        self.detail = label("", "muted")
+        saved = self.settings.value("quality", "balanced")
+        for i, (key, text, detail) in enumerate(QUALITIES):
+            b = QPushButton(text, checkable=True)
+            b.setProperty("role", "segment")
+            b.setCursor(Qt.PointingHandCursor)
+            b.toggled.connect(lambda on, d=detail: on and self.detail.setText(d))
+            self.quality.addButton(b, i)
+            segments.addWidget(b, 1)
+            b.setChecked(key == saved)
+        if self.quality.checkedId() < 0:
+            self.quality.button(1).setChecked(True)
+        box.addLayout(segments)
+        box.addSpacing(6)
+        box.addWidget(self.detail)
+        box.addStretch()
+        box.addSpacing(14)
+        self.record = button("Enregistrer", "record", "record", clicked=self.record_clicked.emit)
+        self.record.setMinimumHeight(56)
+        self.record.setCursor(Qt.PointingHandCursor)
+        box.addWidget(self.record)
+        box.addSpacing(10)
+        self.disk = label("", "muted")
+        self.disk.setAlignment(Qt.AlignHCenter)
+        box.addWidget(self.disk)
+        return panel
+
+    def _videos(self):
+        column = QVBoxLayout()
+        column.setSpacing(12)
+        head = QHBoxLayout()
+        head.setContentsMargins(7, 6, 7, 0)
+        head.addWidget(label("Mes vidéos", "title"))
+        head.addStretch()
+        self.remove = button("", "trash", None, "Mettre à la corbeille", self.trash_clicked.emit)
+        self.open = button("Ouvrir", None, "primary", clicked=self.open_clicked.emit)
+        head.addWidget(self.remove)
+        head.addWidget(self.open)
+        column.addLayout(head)
+        self.empty = Glass(26)
+        inner = QVBoxLayout(self.empty)
+        inner.setSpacing(6)
+        inner.addStretch()
+        for text, role in (("Ta première vidéo commence ici", "heading"),
+                           ("Choisis ce que tu veux capter à gauche, puis clique sur Enregistrer.\n"
+                            "Elle apparaîtra ici, prête à être montée.", "muted")):
+            line = label(text, role)
+            line.setAlignment(Qt.AlignCenter)
+            inner.addWidget(line)
+        inner.addStretch()
+        column.addWidget(self.empty, 1)
+        self.list = Library()
+        self.list.itemActivated.connect(lambda _i: self.open_clicked.emit())
+        self.list.itemSelectionChanged.connect(self._selection)
+        column.addWidget(self.list, 1)
+        return column
+
+    def _selection(self):
+        chosen = bool(self.list.selectedItems())
+        self.remove.setVisible(chosen)
+        self.open.setVisible(chosen)
+
+    def selected(self):
+        items = self.list.selectedItems()
+        return Path(items[0].data(PATH)) if items else None
+
+    def refresh(self):
+        self.list.clear()
+        folders = [f for f in library().glob("*") if (f / "recording.json").exists()] \
+            if library().exists() else []
+        for f in sorted(folders, reverse=True):
+            size = sum(x.stat().st_size for x in f.rglob("*") if x.is_file()) / 1e6
+            try:
+                clips = json.loads((f / "project.json").read_text(encoding="utf-8"))["clips"]
+                length = theme.clock(sum(c["end"] - c["start"] for c in clips))
+            except (OSError, ValueError, KeyError):
+                length = "À récupérer"
+            item = QListWidgetItem(theme.spoken_date(f.name))
+            item.setData(PATH, str(f))
+            item.setData(COVER, QPixmap(str(f / "cover.jpg")))
+            item.setData(LENGTH, length)
+            item.setData(WEIGHT, (f"{size / 1000:.1f} Go" if size > 1000 else
+                                  f"{size:.0f} Mo").replace(".", ","))
+            self.list.addItem(item)
+        self.empty.setVisible(not folders)
+        self.list.setVisible(bool(folders))
+        free = free_space(library())
+        self.disk.setText(f"{free / 1e9:.1f} Go libres".replace(".", ",") + (
+            ", pense à faire de la place" if free < 3 * RESERVE else " sur le disque"))
+        self._selection()
+
+    def options(self):
+        for key, tile in self.checks.items():
+            self.settings.setValue(key, tile.isChecked())
+        quality = QUALITIES[self.quality.checkedId()][0]
+        self.settings.setValue("quality", quality)
+        return capture.Options(self.checks["mic"].isChecked(), self.checks["system"].isChecked(),
+                               self.checks["cursor"].isChecked(), quality)

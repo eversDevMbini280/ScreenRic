@@ -1,71 +1,91 @@
 """Couleurs, feuille de style et icônes."""
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-BG, SURFACE, RAISED, LINE = "#12242B", "#193139", "#244450", "#35606E"
-TEXT, MUTED = "#F5F1E6", "#A3BCC2"
-REC = "#FF6B4F"  # réservé à l'enregistrement et à la tête de lecture
-DIM = "#66838B"
+BG = "#150F26"
+# Voiles blancs posés sur le verre (#AARRGGBB).
+SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#42FFFFFF"
+SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
+TEXT, MUTED, DIM = "#FBF7FF", "#CFC4E3", "#9486B3"
+REC, HOT = "#FF5B3E", "#F0338F"
 # Une couleur par piste, reprise partout où cette piste apparaît.
-MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#F6C453", "#6CC7F0", "#A6D86E", "#CDB0F7", "#4C7A87"
+MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
 
 HERE = Path(__file__).parent.as_posix()
 
 QSS = f"""
-* {{ color: {TEXT}; font-size: 14px; }}
-QMainWindow, QDialog, #page {{ background: {BG}; }}
+* {{ color: {TEXT}; font-family: "Ubuntu Sans", "Inter", "Segoe UI", "Helvetica Neue", "Noto Sans";
+  font-size: 14px; font-weight: 500; }}
+QMainWindow {{ background: {BG}; }}
 QLabel {{ background: transparent; }}
-QLabel[role="title"] {{ font-size: 26px; font-weight: 700; }}
-QLabel[role="heading"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="title"] {{ font-size: 28px; font-weight: 800; }}
+QLabel[role="heading"] {{ font-size: 17px; font-weight: 700; }}
 QLabel[role="muted"] {{ color: {MUTED}; font-size: 13px; }}
-#panel {{ background: {SURFACE}; border-radius: 12px; }}
-QPushButton {{ background: {RAISED}; border: 1px solid transparent; border-radius: 8px;
-  padding: 8px 14px; }}
-QPushButton:hover {{ background: {LINE}; }}
-QPushButton:focus {{ border-color: {TITLE}; }}
+QPushButton {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: 12px;
+  padding: 8px 16px; font-weight: 600; }}
+QPushButton:hover {{ background: #3DFFFFFF; }}
+QPushButton:pressed {{ background: #1AFFFFFF; }}
+QPushButton:focus {{ border-color: {TEXT}; }}
 QPushButton:disabled {{ color: {DIM}; background: {SURFACE}; }}
-QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; font-weight: 700; }}
-QPushButton[role="primary"]:hover {{ background: #FFFFFF; }}
-QPushButton[role="primary"]:disabled {{ background: {RAISED}; color: {DIM}; }}
-QPushButton[role="record"] {{ background: {REC}; color: #240B05; font-weight: 700; font-size: 16px; }}
-QPushButton[role="record"]:hover {{ background: #FF8269; }}
-QPushButton[role="record"]:disabled {{ background: {RAISED}; color: {DIM}; }}
-QPushButton[role="flat"] {{ background: transparent; padding: 7px 10px; }}
+QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; border-color: {TEXT}; }}
+QPushButton[role="primary"]:hover {{ background: #E6DAFB; }}
+QPushButton[role="primary"]:focus {{ border: 2px solid {TITLE}; }}
+QPushButton[role="primary"]:disabled {{ background: {SURFACE}; color: {DIM}; border-color: {LINE}; }}
+QPushButton[role="record"] {{ color: {BG}; font-weight: 800; font-size: 17px; border-radius: 18px;
+  border: 1px solid #80FFFFFF;
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB25E, stop:0.5 #FF7A5C, stop:1 #FF6FB0); }}
+QPushButton[role="record"]:hover {{
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFC583, stop:0.5 #FF937A, stop:1 #FF8CC1); }}
+QPushButton[role="record"]:focus {{ border: 2px solid {TEXT}; }}
+QPushButton[role="record"]:disabled {{ background: {SURFACE}; color: {DIM}; }}
+QPushButton[role="flat"] {{ background: transparent; border-color: transparent; padding: 8px 11px; }}
 QPushButton[role="flat"]:hover {{ background: {RAISED}; }}
+QPushButton[role="flat"]:focus {{ border-color: {TEXT}; }}
+QPushButton[role="segment"] {{ background: {SURFACE}; border-color: transparent; color: {MUTED};
+  padding: 9px 4px; font-size: 13px; }}
+QPushButton[role="segment"]:hover {{ background: {RAISED}; }}
+QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
+QPushButton[role="segment"]:focus {{ border-color: {TITLE}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
-QListWidget::item {{ background: {SURFACE}; border-radius: 10px; padding: 12px; margin-bottom: 8px; }}
-QListWidget::item:hover {{ background: {RAISED}; }}
-QListWidget::item:selected {{ background: {RAISED}; border: 1px solid {TITLE}; }}
-QCheckBox {{ spacing: 10px; padding: 5px 0; background: transparent; }}
+QCheckBox {{ spacing: 12px; padding: 5px 0; background: transparent; }}
 QCheckBox:disabled {{ color: {DIM}; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1px solid {DIM};
-  background: {BG}; }}
-QCheckBox::indicator:checked {{ background: {TEXT}; border-color: {TEXT};
-  image: url("{HERE}/check.svg"); }}
-QCheckBox::indicator:focus {{ border-color: {TITLE}; }}
-QComboBox, QLineEdit, QPlainTextEdit {{ background: {BG}; border: 1px solid {LINE}; border-radius: 8px;
-  padding: 7px 10px; selection-background-color: {TITLE}; selection-color: {BG}; }}
-QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {TITLE}; }}
-QComboBox::drop-down {{ border: none; width: 26px; }}
-QComboBox::down-arrow {{ image: url("{HERE}/chevron.svg"); width: 12px; height: 12px; }}
-QComboBox QAbstractItemView {{ background: {RAISED}; border: 1px solid {LINE}; }}
-QSlider {{ background: transparent; min-height: 22px; }}
-QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {LINE}; }}
-QSlider::sub-page:horizontal {{ background: {MUTED}; border-radius: 2px; }}
-QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px;
+QCheckBox::indicator {{ width: 40px; height: 24px; image: url("{HERE}/switch-off.svg");
+  border: 1px solid transparent; border-radius: 12px; }}
+QCheckBox::indicator:checked {{ image: url("{HERE}/switch-on.svg"); }}
+QCheckBox::indicator:focus {{ border-color: {TEXT}; }}
+QComboBox, QLineEdit, QPlainTextEdit {{ background: {SURFACE}; border: 1px solid {LINE};
+  border-radius: 12px; padding: 9px 13px; selection-background-color: {TITLE};
+  selection-color: {BG}; }}
+QComboBox:hover {{ background: {RAISED}; }}
+QComboBox:focus, QComboBox:on, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {TEXT}; }}
+QComboBox {{ combobox-popup: 0; }}
+QComboBox::drop-down {{ border: none; width: 34px; }}
+QComboBox::down-arrow {{ image: url("{HERE}/chevron.svg"); width: 13px; height: 13px; }}
+QListView#menu {{ background: {SOLID}; border: 1px solid {LINE}; border-radius: 14px; padding: 6px;
+  outline: none; }}
+QListView#menu::item {{ min-height: 38px; padding: 0 12px; border-radius: 9px; border: none; }}
+QListView#menu::item:hover, QListView#menu::item:selected {{ background: {TEXT}; color: {BG}; }}
+QSlider {{ background: transparent; min-height: 24px; }}
+QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {RAISED}; }}
+QSlider::sub-page:horizontal {{ border-radius: 3px;
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {VIDEO}, stop:1 {TITLE}); }}
+QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;
   background: {TEXT}; }}
-QSlider::handle:horizontal:disabled {{ background: {DIM}; }}
+QSlider::handle:horizontal:focus {{ background: {MIC}; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
-QScrollBar:horizontal {{ height: 10px; background: transparent; }}
-QScrollBar:vertical {{ width: 10px; background: transparent; }}
-QScrollBar::handle {{ background: {LINE}; border-radius: 5px; min-width: 30px; min-height: 30px; }}
+QScrollBar:horizontal {{ height: 8px; background: transparent; }}
+QScrollBar:vertical {{ width: 8px; background: transparent; }}
+QScrollBar::handle {{ background: {LINE}; border-radius: 4px; min-width: 30px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QProgressBar {{ background: {RAISED}; border: none; border-radius: 4px; max-height: 8px; }}
-QProgressBar::chunk {{ background: {MUSIC}; border-radius: 4px; }}
-QToolTip {{ background: {RAISED}; border: 1px solid {LINE}; padding: 4px; }}
+QProgressBar::chunk {{ border-radius: 4px;
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {REC}, stop:1 {HOT}); }}
+QToolTip {{ background: {SOLID}; border: 1px solid {LINE}; padding: 6px; }}
 """
 
 SHAPES = {
@@ -83,6 +103,9 @@ SHAPES = {
     "video": '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 11l6-4v10l-6-4z"/>',
     "back": '<path d="M15 5l-7 7 7 7"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>', "minus": '<path d="M5 12h14"/>',
+    "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
+    "speaker": '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11"/>',
+    "cursor": '<path d="M5 4l5.5 15 2.3-6.2L19 10.5z"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
 }
 
@@ -103,14 +126,15 @@ def icon(name, color=TEXT, size=20):
 
 
 def logo(size=128):
+    """Le logo garde ses propres couleurs, quel que soit le thème."""
     pix = QPixmap(size, size)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
     s = size / 128
-    for color, x, y, w, h, r in ((SURFACE, 4, 4, 120, 120, 28), (REC, 26, 34, 50, 60, 14),
-                                 (MIC, 84, 34, 18, 26, 7), (SYSTEM, 84, 68, 18, 26, 7)):
+    for color, x, y, w, h, r in (("#1D2026", 4, 4, 120, 120, 28), ("#FF5B3E", 26, 34, 50, 60, 14),
+                                 ("#F0B64A", 84, 34, 18, 26, 7), ("#45BFAE", 84, 68, 18, 26, 7)):
         p.setBrush(QColor(color))
         p.drawRoundedRect(QRectF(x * s, y * s, w * s, h * s), r * s, r * s)
     p.end()
@@ -122,3 +146,14 @@ def clock(seconds, tenths=False):
     h, m, s = int(seconds // 3600), int(seconds // 60 % 60), seconds % 60
     tail = f"{int(s):02}" + (f",{int(s * 10) % 10}" if tenths else "")
     return f"{h}:{m:02}:{tail}" if h else f"{m:02}:{tail}"
+
+
+def spoken_date(name):
+    """« Aujourd'hui à 15h30 » plutôt que le nom technique du dossier."""
+    try:
+        when = datetime.strptime(name, "%Y-%m-%d %Hh%M %S")
+    except ValueError:
+        return name
+    days = (datetime.now().date() - when.date()).days
+    day = {0: "Aujourd'hui", 1: "Hier"}.get(days, when.strftime("%d/%m/%Y"))
+    return f"{day} à {when:%Hh%M}"

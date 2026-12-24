@@ -97,3 +97,17 @@ def test_keyboard_reaches_the_focused_control(editor):
     editor.timeline.setFocus()
     QTest.keyClick(editor.timeline, Qt.Key_Space)
     assert editor.player.playing
+
+
+def test_menu_rows_do_not_overlap(editor):
+    dialog = ExportDialog(editor, editor._copy())
+    dialog.show()
+    dialog.format.showPopup()
+    QTest.qWait(200)
+    view, model = dialog.format.view(), dialog.format.model()
+    rows = [view.visualRect(model.index(i, 0)) for i in range(dialog.format.count())]
+    assert all(r.height() >= 36 for r in rows)
+    assert all(a.bottom() < b.top() for a, b in zip(rows, rows[1:], strict=False))
+    assert rows[-1].bottom() <= view.viewport().height()
+    dialog.format.hidePopup()
+    dialog.close()

@@ -89,7 +89,7 @@ class ControlBar(Floating):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(QColor(theme.LINE), 1))
-        p.setBrush(QColor(theme.SURFACE))
+        p.setBrush(QColor(theme.SOLID))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(theme.MUTED if self.paused else theme.REC))
@@ -136,7 +136,7 @@ class WebcamBubble(Floating):
         circle = QRectF(self.rect()).adjusted(3, 3, -3, -3)
         path = QPainterPath()
         path.addEllipse(circle)
-        p.fillPath(path, QColor(theme.SURFACE))
+        p.fillPath(path, QColor(theme.SOLID))
         if self.image and not self.image.isNull():
             p.save()
             p.setClipPath(path)

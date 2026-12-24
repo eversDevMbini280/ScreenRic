@@ -18,6 +18,8 @@ def prepare_linux():
         return
     if os.environ.get("DISPLAY"):
         os.environ["QT_QPA_PLATFORM"] = "xcb"
+        # Sélecteur de fichiers du bureau, plutôt que celui de Qt.
+        os.environ.setdefault("QT_QPA_PLATFORMTHEME", "xdgdesktopportal")
 
 
 def main():
