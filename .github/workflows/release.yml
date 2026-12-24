@@ -38,6 +38,27 @@ jobs:
           apt-get install -y python3-pytest python3-pyside6.qttest
           mkdir /tmp/check && cp -r tests /tmp/check/ && cd /tmp/check
           PYTHONPATH=/usr/lib/screenric QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short
+      - name: Update it from a signed repository
+        run: |
+          apt-get install -y apt-utils
+          mkdir /tmp/repo && dpkg-deb -R dist/ScreenRic-Ubuntu.deb /tmp/next
+          sed -i "s/^Version: .*/Version: 99.0.0/" /tmp/next/DEBIAN/control
+          dpkg-deb --root-owner-group -b /tmp/next /tmp/repo/ScreenRic-Ubuntu.deb
+          packaging/build-repo.sh /tmp/repo
+          chmod -R a+rX /tmp/repo
+          python3 -m http.server -d /tmp/repo 8000 > /dev/null 2>&1 &
+          sleep 1
+          sed -i "s|^URIs: .*|URIs: http://127.0.0.1:8000/|" /etc/apt/sources.list.d/screenric.sources
+          PYTHONPATH=/usr/lib/screenric python3 -c "from screenric import updates; print(updates.UBUNTU_UPDATE)" > /tmp/update.sh
+          # Un dépôt modifié après signature doit être refusé.
+          cp /tmp/repo/Packages /tmp/Packages && echo >> /tmp/repo/Packages
+          sh /tmp/update.sh || true
+          test "$(dpkg-query -W -f '${Version}' screenric)" != 99.0.0
+          cp /tmp/Packages /tmp/repo/Packages
+          sh /tmp/update.sh
+          test "$(dpkg-query -W -f '${Version}' screenric)" = 99.0.0
+        env:
+          SIGNING_GPG: ${{ secrets.SIGNING_GPG }}
       - uses: actions/upload-artifact@v4
         with:
           name: package-ubuntu
@@ -80,6 +101,24 @@ jobs:
           $done = $app.WaitForExit(180000)
           Get-Content check\log.txt
           if (-not $done -or -not (Select-String -Quiet "^OK$" check\log.txt)) { exit 1 }
+      - name: Update it to the published version, then reopen after an update
+        shell: pwsh
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\ScreenRic\ScreenRic.exe"
+          $latest = ((Invoke-WebRequest -Method Head https://github.com/${{ github.repository }}/releases/latest).BaseResponse.RequestMessage.RequestUri -split "/v")[-1]
+          $app = Start-Process -PassThru $exe "--update-test $pwd\check"
+          $null = $app.WaitForExit(170000)
+          Get-Content check\update.txt
+          if (-not (Select-String -Quiet "^OK$" check\update.txt)) { exit 1 }
+          foreach ($i in 1..60) { if ((Get-Item $exe -ErrorAction Ignore).VersionInfo.FileVersion -eq $latest) { break }; Start-Sleep 2 }
+          Write-Host "Installed: $((Get-Item $exe).VersionInfo.FileVersion), published: $latest"
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne $latest) { exit 1 }
+          while (Get-Process ScreenRic-Windows* -ErrorAction Ignore) { Start-Sleep 1 }
+          Get-Process ScreenRic -ErrorAction Ignore | Stop-Process -Force
+          Start-Process -Wait dist\ScreenRic-Windows.exe "/SILENT /SUPPRESSMSGBOXES /FORCECLOSEAPPLICATIONS /RELAUNCH=1"
+          Start-Sleep 5
+          if (-not (Get-Process ScreenRic -ErrorAction Ignore)) { Write-Host "Not reopened"; exit 1 }
+          Get-Process ScreenRic | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -125,6 +164,11 @@ jobs:
           kill $app 2>/dev/null || true
           cat app.log check/log.txt
           grep -qx OK check/log.txt
+      - name: Download the published version and check its signature
+        run: |
+          /Applications/ScreenRic.app/Contents/MacOS/ScreenRic --update-test "$PWD/check"
+          cat check/update.txt
+          grep -qx OK check/update.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,6 +189,10 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: dist
+      - name: Build the signed Ubuntu repository
+        run: sudo apt-get install -y apt-utils && packaging/build-repo.sh dist
+        env:
+          SIGNING_GPG: ${{ secrets.SIGNING_GPG }}
       - run: gh release create "$GITHUB_REF_NAME" dist/* --title "ScreenRic ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
         env:
           GH_TOKEN: ${{ github.token }}

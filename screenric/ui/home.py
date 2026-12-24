@@ -141,7 +141,7 @@ class Mark(QLabel):
 
 
 class Home(Backdrop):
-    open_clicked, trash_clicked = Signal(), Signal()
+    open_clicked, trash_clicked, update_clicked = Signal(), Signal(), Signal()
 
     def __init__(self):
         super().__init__()
@@ -246,6 +246,9 @@ class Home(Backdrop):
         head.addStretch()
         self.remove = button("", "trash", None, "Mettre à la corbeille", self.trash_clicked.emit)
         self.open = button("Ouvrir", None, "primary", clicked=self.open_clicked.emit)
+        self.update_button = button("Mettre à jour", None, None, clicked=self.update_clicked.emit)
+        self.update_button.hide()
+        head.addWidget(self.update_button)
         head.addWidget(self.remove)
         head.addWidget(self.open)
         column.addLayout(head)
@@ -289,6 +292,17 @@ class Home(Backdrop):
             b.setEnabled(idle)
         for w in (self.list, self.open, self.remove):
             w.setEnabled(idle)
+        self.update_button.setEnabled(idle and not self.updating)
+
+    updating = False
+
+    def show_update(self, text, tip="", busy=False):
+        """Le bouton de mise à jour n'apparaît que s'il y a du nouveau."""
+        self.updating = busy
+        self.update_button.setText(text)
+        self.update_button.setToolTip(tip)
+        self.update_button.setEnabled(not busy)
+        self.update_button.show()
 
     def selected(self):
         items = self.list.selectedItems()

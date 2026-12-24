@@ -8,7 +8,7 @@ from PySide6.QtCore import QFile, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
 
-from .. import capture
+from .. import capture, updates
 from ..project import Project
 from . import theme
 from .editor import Editor
@@ -39,6 +39,14 @@ class MainWindow(QMainWindow):
         self.home.open_clicked.connect(self.open_selected)
         self.home.trash_clicked.connect(self.trash)
         self.stack.addWidget(self.home)
+        self.updater = updates.Updater(self, updates.kind())
+        self.update_ready = False
+        self.home.update_clicked.connect(self._update)
+        self.updater.available.connect(self._update_found)
+        self.updater.progress.connect(lambda n: self.home.show_update(
+            f"Téléchargement {n} %" if n >= 0 else "Mise à jour…", busy=True))
+        self.updater.ready.connect(self._update_ready)
+        self.updater.failed.connect(self._update_failed)
         QShortcut(QKeySequence(Qt.Key_F11), self, activated=self.toggle_fullscreen)
         QShortcut(QKeySequence(Qt.Key_Escape), self,
                   activated=lambda: self.isFullScreen() and self.toggle_fullscreen())
@@ -56,6 +64,38 @@ class MainWindow(QMainWindow):
             self.showNormal()
 
     was_maximized = False
+
+    # ---- mise à jour ---------------------------------------------------
+    def _update_found(self, version):
+        self.home.show_update("Mettre à jour", f"ScreenRic {version} est disponible")
+
+    def _update(self):
+        if self.update_ready:
+            self._install_update()
+        else:
+            self.updater.fetch()
+
+    def _update_ready(self):
+        self.update_ready = True
+        self.home.show_update("Installer la mise à jour", "ScreenRic va se fermer un instant")
+        if not self.recorder and not self.editor:  # sinon, on ne coupe pas le travail en cours
+            self._install_update()
+
+    def _install_update(self):
+        if self.recorder:
+            return
+        if self.updater.kind.startswith("mac"):
+            tell(self, "Dernière étape", "ScreenRic va se fermer et une fenêtre va s'ouvrir.\n"
+                                         "Glisse ScreenRic dans Applications, puis choisis « Remplacer ».")
+        if self.updater.install():
+            self.close()
+        else:
+            self._update_failed("La nouvelle version n'a pas pu se lancer.")
+
+    def _update_failed(self, message):
+        self.update_ready = False
+        self.home.show_update("Mettre à jour", "Réessayer")
+        tell(self, "Mise à jour impossible", message)
 
     # ---- enregistrement ------------------------------------------------
     def record(self):

@@ -18,4 +18,7 @@ The Ubuntu package is signed too. To check it, download `ScreenRic-Ubuntu.deb.as
 [our public key](https://github.com/eversDevMbini280/ScreenRic/blob/main/packaging/ubuntu-key.asc), then run `gpg --import ubuntu-key.asc` and
 `gpg --verify ScreenRic-Ubuntu.deb.asc ScreenRic-Ubuntu.deb`.
 
+From this version on, ScreenRic tells you when a new version is out: click "Mettre à jour". On Ubuntu it also updates with the rest of the system.
+(`Packages` and `InRelease` are only there for Ubuntu.)
+
 Found a problem? [Tell us](https://github.com/eversDevMbini280/ScreenRic/issues). These versions include FFmpeg, which is under the GPL.

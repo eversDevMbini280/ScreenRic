@@ -1,4 +1,5 @@
-"""Point d'entrée des versions Windows et macOS. `--self-test DOSSIER` filme, monte et exporte pour de vrai."""
+"""Point d'entrée des versions Windows et macOS. `--self-test DOSSIER` filme, monte et exporte pour de vrai ;
+`--update-test DOSSIER` se fait passer pour une vieille version et prend la dernière publiée."""
 import sys
 
 
@@ -56,6 +57,35 @@ def self_test(folder):
     return app.exec()
 
 
+def update_test(folder):
+    from pathlib import Path
+
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from screenric import updates
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    log = open(folder / "update.txt", "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - ouvert jusqu'à la fin
+    app = QApplication(sys.argv[:1])
+    updater = updates.Updater(kind=updates.kind(), current="0.0.1")
+
+    def ready():
+        print("signature vérifiée", file=log)
+        started = updater.install() if sys.platform == "win32" else True
+        print("OK" if started else "installateur non lancé", file=log)
+        app.quit()
+    updater.available.connect(lambda v: (print("version", v, file=log), updater.fetch()))
+    updater.ready.connect(ready)
+    updater.failed.connect(lambda m: (print("ÉCHEC", m, file=log), app.quit()))
+    QTimer.singleShot(150_000, lambda: (print("trop long", file=log), app.quit()))
+    updater.check()
+    return app.exec()
+
+
+if "--update-test" in sys.argv:
+    sys.exit(update_test(sys.argv[-1]))
 if "--self-test" in sys.argv:
     sys.exit(self_test(sys.argv[-1]))
 

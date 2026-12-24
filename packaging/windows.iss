@@ -34,3 +34,11 @@ Name: "{autodesktop}\ScreenRic"; Filename: "{app}\ScreenRic.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\ScreenRic.exe"; Description: "{cm:LaunchProgram,ScreenRic}"; Flags: nowait postinstall skipifsilent
+; Mise à jour depuis l'application : elle se rouvre toute seule.
+Filename: "{app}\ScreenRic.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

@@ -12,6 +12,16 @@ lib="$root/usr/lib/screenric"
 mkdir -p "$lib" "$root"/usr/{bin,share/applications,share/icons/hicolor/256x256/apps,share/doc/screenric} "$root/DEBIAN" dist
 cp -r screenric "$lib/"
 find "$lib" -name __pycache__ -prune -exec rm -rf {} +
+# Dépôt signé : ScreenRic se met à jour avec le reste du système.
+mkdir -p "$root/usr/share/keyrings" "$root/etc/apt/sources.list.d"
+cp packaging/ubuntu-key.asc "$root/usr/share/keyrings/screenric.asc"
+cat > "$root/etc/apt/sources.list.d/screenric.sources" <<'SOURCES'
+Types: deb
+URIs: https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/
+Suites: /
+Signed-By: /usr/share/keyrings/screenric.asc
+SOURCES
+echo /etc/apt/sources.list.d/screenric.sources > "$root/DEBIAN/conffiles"
 cp LICENSE "$root/usr/share/doc/screenric/copyright"
 
 cat > "$root/usr/bin/screenric" <<'RUN'

@@ -46,6 +46,7 @@ def main():
     window = MainWindow()
     splash.done.connect(window.show)
     splash.play()
+    window.updater.check()
     return app.exec()
 
 

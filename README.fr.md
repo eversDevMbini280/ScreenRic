@@ -62,6 +62,8 @@ Le montage et l'export utilisent le même code partout. **La capture y est expé
 - Mac à puce Apple : [ScreenRic-Mac-Apple.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Apple.dmg). Puce Intel :
   [ScreenRic-Mac-Intel.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Intel.dmg). L'ouvrir une fois, puis l'autoriser dans Réglages Système, Confidentialité et sécurité.
 
+Au démarrage, ScreenRic regarde sur GitHub s'il existe une nouvelle version, et affiche alors un bouton de mise à jour. Rien sur toi n'est envoyé.
+
 Ou depuis le code, avec Python 3.10 ou plus récent :
 
 ```bash

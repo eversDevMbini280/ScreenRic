@@ -108,6 +108,8 @@ videos stay where they are.
 - Mac with an Apple chip: [ScreenRic-Mac-Apple.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Apple.dmg). With an Intel chip:
   [ScreenRic-Mac-Intel.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Intel.dmg). Open it once, then allow it in System Settings, Privacy & Security.
 
+ScreenRic looks for a new version on GitHub when it starts, and shows an update button when there is one. Nothing about you is sent.
+
 Or from the source, with Python 3.10 or newer:
 
 ```bash
