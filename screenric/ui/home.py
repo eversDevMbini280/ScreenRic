@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView,
                                QListWidget, QListWidgetItem, QPushButton, QStyle,
@@ -46,14 +46,14 @@ class Card(QStyledItemDelegate):
         selected = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
         p.setPen(QPen(QColor(theme.TEXT) if selected else QColor(255, 255, 255, 60),
-                      2 if selected else 1))
+                      1.4 if selected else 1))
         body = QPainterPath()
-        body.addRoundedRect(r, 18, 18)
+        body.addRoundedRect(r, 14, 14)
         frost(p, option.rect, body, self.parent().viewport(), 160 if hover or selected else 185)
         p.drawPath(body)
         image = QRectF(r.left() + 8, r.top() + 8, r.width() - 16, (r.width() - 16) * 9 / 16)
         clip = QPainterPath()
-        clip.addRoundedRect(image, 12, 12)
+        clip.addRoundedRect(image, 9, 9)
         p.setClipPath(clip)
         cover = index.data(COVER)
         if cover and not cover.isNull():
@@ -62,26 +62,26 @@ class Card(QStyledItemDelegate):
             p.drawPixmap(image, cover, QRectF((cover.width() - w) / 2, (cover.height() - h) / 2, w, h))
         else:
             fill = QLinearGradient(image.topLeft(), image.bottomRight())
-            fill.setColorAt(0, QColor("#4B4547"))
-            fill.setColorAt(1, QColor("#262124"))
+            fill.setColorAt(0, QColor("#F0338F"))
+            fill.setColorAt(1, QColor("#6A3DFF"))
             p.fillRect(image, fill)
             theme.icon("video", theme.TEXT).paint(
                 p, QRectF(image.center().x() - 18, image.center().y() - 18, 36, 36).toRect())
         p.setClipping(False)
         length = index.data(LENGTH)
-        badge = QRectF(0, 0, p.fontMetrics().horizontalAdvance(length) + 16, 24)
+        badge = QRectF(0, 0, p.fontMetrics().horizontalAdvance(length) + 14, 21)
         badge.moveBottomRight(image.bottomRight())
         badge.translate(-8, -8)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(18, 16, 19, 215))
-        p.drawRoundedRect(badge, 8, 8)
+        p.setBrush(QColor(18, 10, 36, 215))
+        p.drawRoundedRect(badge, 6, 6)
         p.setPen(QColor(theme.TEXT))
         p.drawText(badge, Qt.AlignCenter, length)
         line = QRectF(image.left() + 4, image.bottom() + 8, image.width() - 8, 24)
         p.setPen(QColor(theme.MUTED))
         p.drawText(line, Qt.AlignVCenter | Qt.AlignRight, index.data(WEIGHT))
         font = p.font()
-        font.setBold(True)
+        font.setWeight(QFont.DemiBold)
         p.setFont(font)
         p.setPen(QColor(theme.TEXT))
         p.drawText(line, Qt.AlignVCenter | Qt.AlignLeft, index.data(Qt.DisplayRole))
@@ -126,15 +126,15 @@ class Home(Backdrop):
         self.refresh()
 
     def _studio(self):
-        panel = Glass(26)
-        panel.setFixedWidth(348)
+        panel = Glass(20)
+        panel.setFixedWidth(306)
         box = QVBoxLayout(panel)
-        box.setContentsMargins(22, 22, 22, 22)
+        box.setContentsMargins(18, 18, 18, 16)
         box.setSpacing(0)
         brand = QHBoxLayout()
         brand.setSpacing(12)
         mark = QLabel()
-        picture = theme.logo(104)
+        picture = theme.logo(80)
         picture.setDevicePixelRatio(2)
         mark.setPixmap(picture)
         brand.addWidget(mark)
@@ -142,7 +142,7 @@ class Home(Backdrop):
         box.addLayout(brand)
         box.addSpacing(20)
         grid = QGridLayout()
-        grid.setSpacing(10)
+        grid.setSpacing(8)
         self.checks = {}
         for i, (key, shape, text, default) in enumerate(SOURCES):
             tile = Tile(shape, text)
@@ -197,7 +197,7 @@ class Home(Backdrop):
         head.addWidget(self.remove)
         head.addWidget(self.open)
         column.addLayout(head)
-        self.empty = Glass(26)
+        self.empty = Glass(20)
         inner = QVBoxLayout(self.empty)
         inner.setSpacing(6)
         inner.addStretch()

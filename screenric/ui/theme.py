@@ -6,50 +6,50 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-BG = "#121013"
+BG = "#150F26"
 # Voiles blancs posés sur le verre (#AARRGGBB).
-SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#42FFFFFF"
-SOLID = "#262226"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
-TEXT, MUTED, DIM = "#FAF7F5", "#D3CCCB", "#8E8685"
-# Une seule couleur d'accent : le rouge du logo. DEEP est sa version pour texte blanc.
-REC, DEEP = "#FF4F3A", "#D42A1C"
-WAVE, BLOCK = "#C9C1BF", "#5A5355"  # formes d'onde et blocs de la timeline
+SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#30FFFFFF"
+SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
+TEXT, MUTED, DIM = "#FBF7FF", "#DDD3EE", "#9486B3"
+REC, DEEP = "#FF4F3A", "#D42A1C"  # le rouge des commandes ; DEEP porte du texte blanc
+# Une couleur par piste, reprise partout où cette piste apparaît.
+MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
 
 HERE = Path(__file__).parent.as_posix()
 
 QSS = f"""
 * {{ color: {TEXT}; font-family: "Ubuntu Sans", "Inter", "Segoe UI", "Helvetica Neue", "Noto Sans";
-  font-size: 14px; font-weight: 500; }}
+  font-size: 13px; font-weight: 400; }}
 QMainWindow {{ background: {BG}; }}
 QLabel {{ background: transparent; }}
-QLabel[role="title"] {{ font-size: 28px; font-weight: 800; }}
-QLabel[role="heading"] {{ font-size: 17px; font-weight: 700; }}
-QLabel[role="muted"] {{ color: {MUTED}; font-size: 13px; }}
-QPushButton {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: 12px;
-  padding: 8px 16px; font-weight: 600; }}
+QLabel[role="title"] {{ font-size: 21px; font-weight: 600; }}
+QLabel[role="heading"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="muted"] {{ color: {MUTED}; font-size: 12px; }}
+QPushButton {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: 10px;
+  padding: 6px 13px; font-weight: 500; }}
 QPushButton:hover {{ background: #3DFFFFFF; }}
 QPushButton:pressed {{ background: #1AFFFFFF; }}
 QPushButton:focus {{ border-color: {TEXT}; }}
 QPushButton:disabled {{ color: {DIM}; background: {SURFACE}; }}
 QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; border-color: {TEXT}; }}
-QPushButton[role="primary"]:hover {{ background: #E4DEDB; }}
-QPushButton[role="primary"]:focus {{ border: 2px solid {REC}; }}
+QPushButton[role="primary"]:hover {{ background: #E6DAFB; }}
+QPushButton[role="primary"]:focus {{ border: 1px solid {REC}; }}
 QPushButton[role="primary"]:disabled {{ background: {SURFACE}; color: {DIM}; border-color: {LINE}; }}
-QPushButton[role="record"] {{ color: {BG}; font-weight: 800; font-size: 17px; border-radius: 18px;
+QPushButton[role="record"] {{ color: {BG}; font-weight: 600; font-size: 14px; border-radius: 14px;
   border: 1px solid {REC}; background: {REC}; }}
 QPushButton[role="record"]:hover {{ background: #FF6A57; }}
-QPushButton[role="live"] {{ color: #FFFFFF; font-weight: 800; font-size: 17px; border-radius: 18px;
+QPushButton[role="live"] {{ color: #FFFFFF; font-weight: 600; font-size: 14px; border-radius: 14px;
   border: 1px solid {DEEP}; background: {DEEP}; }}
 QPushButton[role="live"]:hover {{ background: #BC2216; }}
-QPushButton[role="live"]:focus {{ border: 2px solid {TEXT}; }}
+QPushButton[role="live"]:focus {{ border-color: {TEXT}; }}
 QPushButton[role="live"]:disabled {{ color: {MUTED}; background: {SURFACE}; border-color: {LINE}; }}
-QPushButton[role="record"]:focus {{ border: 2px solid {TEXT}; }}
+QPushButton[role="record"]:focus {{ border: 1px solid {TEXT}; }}
 QPushButton[role="record"]:disabled {{ background: {SURFACE}; color: {DIM}; }}
-QPushButton[role="flat"] {{ background: transparent; border-color: transparent; padding: 8px 11px; }}
+QPushButton[role="flat"] {{ background: transparent; border-color: transparent; padding: 6px 9px; }}
 QPushButton[role="flat"]:hover {{ background: {RAISED}; }}
 QPushButton[role="flat"]:focus {{ border-color: {TEXT}; }}
 QPushButton[role="segment"] {{ background: {SURFACE}; border-color: transparent; color: {MUTED};
-  padding: 9px 4px; font-size: 13px; }}
+  padding: 6px 4px; font-size: 12px; }}
 QPushButton[role="segment"]:hover {{ background: {RAISED}; }}
 QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
 QPushButton[role="segment"]:focus {{ border-color: {REC}; }}
@@ -58,37 +58,37 @@ QPushButton[role="segment"]:checked:disabled {{ background: {RAISED}; color: {MU
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QCheckBox {{ spacing: 12px; padding: 5px 0; background: transparent; }}
 QCheckBox:disabled {{ color: {DIM}; }}
-QCheckBox::indicator {{ width: 40px; height: 24px; image: url("{HERE}/switch-off.svg");
-  border: 1px solid transparent; border-radius: 12px; }}
+QCheckBox::indicator {{ width: 32px; height: 19px; image: url("{HERE}/switch-off.svg");
+  border: 1px solid transparent; border-radius: 10px; }}
 QCheckBox::indicator:checked {{ image: url("{HERE}/switch-on.svg"); }}
 QCheckBox::indicator:focus {{ border-color: {TEXT}; }}
 QComboBox, QLineEdit, QPlainTextEdit {{ background: {SURFACE}; border: 1px solid {LINE};
-  border-radius: 12px; padding: 9px 13px; selection-background-color: {REC};
+  border-radius: 10px; padding: 7px 11px; selection-background-color: {REC};
   selection-color: {BG}; }}
 QComboBox:hover {{ background: {RAISED}; }}
 QComboBox:focus, QComboBox:on, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {TEXT}; }}
 QComboBox {{ combobox-popup: 0; }}
 QComboBox::drop-down {{ border: none; width: 34px; }}
 QComboBox::down-arrow {{ image: url("{HERE}/chevron.svg"); width: 13px; height: 13px; }}
-QListView#menu {{ background: {SOLID}; border: 1px solid {LINE}; border-radius: 14px; padding: 6px;
+QListView#menu {{ background: {SOLID}; border: 1px solid {LINE}; border-radius: 12px; padding: 5px;
   outline: none; }}
-QListView#menu::item {{ min-height: 38px; padding: 0 12px; border-radius: 9px; border: none; }}
+QListView#menu::item {{ min-height: 34px; padding: 0 10px; border-radius: 8px; border: none; }}
 QListView#menu::item:hover, QListView#menu::item:selected {{ background: {TEXT}; color: {BG}; }}
-QSlider {{ background: transparent; min-height: 24px; }}
-QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {RAISED}; }}
-QSlider::sub-page:horizontal {{ border-radius: 3px;
+QSlider {{ background: transparent; min-height: 20px; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {RAISED}; }}
+QSlider::sub-page:horizontal {{ border-radius: 2px;
   background: {REC}; }}
-QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;
+QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px;
   background: {TEXT}; }}
-QSlider::handle:horizontal:focus {{ border: 3px solid {REC}; width: 14px; height: 14px; }}
+QSlider::handle:horizontal:focus {{ border: 2px solid {REC}; width: 10px; height: 10px; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
-QScrollBar:horizontal {{ height: 8px; background: transparent; }}
-QScrollBar:vertical {{ width: 8px; background: transparent; }}
-QScrollBar::handle {{ background: {LINE}; border-radius: 4px; min-width: 30px; min-height: 30px; }}
+QScrollBar:horizontal {{ height: 6px; background: transparent; }}
+QScrollBar:vertical {{ width: 6px; background: transparent; }}
+QScrollBar::handle {{ background: {LINE}; border-radius: 3px; min-width: 30px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QProgressBar {{ background: {RAISED}; border: none; border-radius: 4px; max-height: 8px; }}
-QProgressBar::chunk {{ border-radius: 4px;
+QProgressBar {{ background: {RAISED}; border: none; border-radius: 2px; max-height: 5px; }}
+QProgressBar::chunk {{ border-radius: 2px;
   background: {REC}; }}
 QToolTip {{ background: {SOLID}; border: 1px solid {LINE}; padding: 6px; }}
 """
@@ -96,7 +96,7 @@ QToolTip {{ background: {SOLID}; border: 1px solid {LINE}; padding: 6px; }}
 SHAPES = {
     "record": '<circle cx="12" cy="12" r="6" fill="C"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="C"/>',
-    "pause": '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+    "pause": '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
     "play": '<path d="M8 5l11 7-11 7z" fill="C"/>',
     "cut": '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8L20 19M8.5 16L20 5"/>',
     "trash": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
@@ -117,7 +117,7 @@ SHAPES = {
 
 def icon(name, color=TEXT, size=20):
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="C" '
-           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{SHAPES[name]}</svg>')
+           f'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{SHAPES[name]}</svg>')
     result = QIcon()
     for mode, tint in ((QIcon.Normal, color), (QIcon.Disabled, DIM)):
         pix = QPixmap(size * 2, size * 2)

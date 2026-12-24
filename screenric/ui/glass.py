@@ -14,13 +14,14 @@ from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QHBo
 
 from . import theme
 
-LIGHTS = (  # position et rayon relatifs, couleur, intensité : un plateau éclairé en rouge
-    (0.00, 0.00, 0.55, "#FF4F3A", 95), (0.70, 1.10, 0.60, "#B51F14", 130),
-    (1.00, 0.00, 0.50, "#8F8688", 60), (0.10, 1.10, 0.45, "#6B6163", 60))
+LIGHTS = (  # position et rayon relatifs, couleur, intensité
+    (0.02, 0.05, 0.60, "#FF5B3E", 150), (0.42, -0.10, 0.50, "#F0338F", 135),
+    (0.98, 0.10, 0.55, "#6A3DFF", 170), (0.85, 1.05, 0.55, "#1E7BFF", 130),
+    (0.15, 1.10, 0.50, "#B02BD9", 130))
 # Les trois formes du logo, en grand : x, y, largeur, hauteur (relatifs à la hauteur), couleurs.
-SHAPES = ((0.02, 0.30, 0.56, 0.66, "#FF5D48", "#A81A10"),
-          (0.68, 0.30, 0.20, 0.29, "#6A6264", "#393336"),
-          (0.68, 0.67, 0.20, 0.29, "#4B4547", "#262124"))
+SHAPES = ((0.02, 0.30, 0.56, 0.66, "#FF7A4D", "#F0338F"),
+          (0.68, 0.30, 0.20, 0.29, "#FFD36B", "#FF8A3D"),
+          (0.68, 0.67, 0.20, 0.29, "#5FF0D6", "#1E9BFF"))
 
 
 @lru_cache(maxsize=6)
@@ -77,14 +78,14 @@ def frost(p, area, shape, widget, tint=178):
     p.setClipPath(shape, Qt.IntersectClip)
     if page:
         p.drawPixmap(area, page.layers()[1], QRect(widget.mapTo(page, area.topLeft()), area.size()))
-    p.fillRect(area, QColor(20, 17, 20, tint))
+    p.fillRect(area, QColor(24, 14, 46, tint))
     p.restore()
 
 
 class Glass(QFrame):
     """Panneau de verre dépoli : montre le fond de sa page, flouté et légèrement teinté."""
 
-    def __init__(self, radius=20):
+    def __init__(self, radius=16):
         super().__init__()
         self.radius = radius
 
@@ -103,9 +104,9 @@ class Glass(QFrame):
         p.fillRect(e.rect(), shine)
         p.setClipping(False)
         edge = QLinearGradient(r.topLeft(), r.bottomRight())  # la lumière accroche l'arête du haut
-        edge.setColorAt(0, QColor(255, 255, 255, 130))
-        edge.setColorAt(0.4, QColor(255, 255, 255, 34))
-        edge.setColorAt(1, QColor(255, 255, 255, 60))
+        edge.setColorAt(0, QColor(255, 255, 255, 90))
+        edge.setColorAt(0.4, QColor(255, 255, 255, 24))
+        edge.setColorAt(1, QColor(255, 255, 255, 42))
         p.setPen(QPen(edge, 1))
         p.drawPath(shape)
 
@@ -114,7 +115,7 @@ class MenuRow(QStyledItemDelegate):
     """Qt ignore la hauteur donnée par la feuille de style : les lignes se chevaucheraient."""
 
     def sizeHint(self, option, index):
-        return QSize(super().sizeHint(option, index).width(), 40)
+        return QSize(super().sizeHint(option, index).width(), 36)
 
 
 class Select(QComboBox):
@@ -142,42 +143,39 @@ class Select(QComboBox):
 
 
 class Tile(QAbstractButton):
-    """Grande touche marche/arrêt. Le témoin rouge veut dire « sera enregistré »."""
+    """Touche marche/arrêt : verre clair quand la source est active, icône barrée sinon."""
 
     def __init__(self, icon, text):
         super().__init__(text=text, checkable=True)
         self.setAccessibleName(text)
         self.shape = icon
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(130, 92)
+        self.setMinimumSize(120, 72)
         self.setAttribute(Qt.WA_Hover)
 
     def sizeHint(self):
-        return QSize(145, 92)
+        return QSize(130, 72)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        on, enabled = self.isChecked(), self.isEnabled()
-        ink = theme.DIM if not enabled else theme.TEXT if on else theme.MUTED
+        on, enabled, focus = self.isChecked(), self.isEnabled(), self.hasFocus()
+        ink = QColor(theme.TEXT if on and enabled else theme.MUTED if on or enabled else theme.DIM)
         lift = 14 if self.underMouse() and enabled else 0
-        focus = self.hasFocus()
-        p.setPen(QPen(QColor(theme.TEXT) if focus else QColor(255, 255, 255, 110 if on else 34),
-                      2 if focus else 1))
-        p.setBrush(QColor(255, 255, 255, (40 if on else 10) + lift))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 16, 16)
-        theme.icon(self.shape, ink).paint(p, QRect(14, 15, 24, 24))
-        p.setPen(QPen(QColor(theme.REC if on else theme.DIM), 1.6))
-        p.setBrush(QColor(theme.REC) if on else Qt.NoBrush)
-        p.drawEllipse(QPointF(self.width() - 21, 23), 4.5, 4.5)
-        p.setPen(QColor(ink))
-        p.drawText(QRectF(14, 50, self.width() - 22, 34), Qt.AlignVCenter | Qt.TextWordWrap, self.text())
+        p.setPen(QPen(QColor(255, 255, 255, 255 if focus else 90 if on else 30), 1))
+        p.setBrush(QColor(255, 255, 255, (46 if on else 8) + lift))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 13, 13)
+        theme.icon(self.shape, ink.name()).paint(p, QRect(13, 12, 20, 20))
+        p.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap))
+        if not on:
+            p.drawLine(QPointF(14, 13), QPointF(32, 31))
+        p.drawText(QRectF(13, 40, self.width() - 20, 22), Qt.AlignVCenter, self.text())
 
 
 class RecordButton(QWidget):
     """Un seul bouton qui change avec la situation : enregistrer, puis arrêter ou mettre en pause."""
     record_clicked, pause_clicked, stop_clicked = Signal(), Signal(), Signal()
-    HEIGHT = 56
+    HEIGHT = 46
 
     def __init__(self):
         super().__init__()
@@ -187,12 +185,12 @@ class RecordButton(QWidget):
         self.main, self.pause = QPushButton(), QPushButton()
         for b in (self.main, self.pause):
             b.setFixedHeight(self.HEIGHT)
-            b.setIconSize(QSize(20, 20))
+            b.setIconSize(QSize(17, 17))
             b.setCursor(Qt.PointingHandCursor)
         self.main.clicked.connect(lambda: (self.record_clicked if self.state == "idle"
                                            else self.stop_clicked).emit())
         self.pause.clicked.connect(self.pause_clicked)
-        self.pause.setStyleSheet("padding: 0; border-radius: 18px;")
+        self.pause.setStyleSheet("padding: 0; border-radius: 14px;")
         self.slide = QVariantAnimation(self, duration=260, easingCurve=QEasingCurve.OutCubic)
         self.slide.valueChanged.connect(self._reveal)
         row.addWidget(self.main, 1)
@@ -215,8 +213,7 @@ class RecordButton(QWidget):
         self.main.setProperty("role", "record" if state == "idle" else "live")
         self.main.style().polish(self.main)
         self.main.setEnabled(state == "idle" or live)
-        self.main.setIcon(theme.icon("stop", "#FFFFFF", 22) if live else
-                          theme.icon("record", theme.BG, 22) if state == "idle" else QIcon())
+        self.main.setIcon(theme.icon("stop", "#FFFFFF") if live else QIcon())
         resume = state == "paused"
         name = "Reprendre" if resume else "Mettre en pause"
         self.pause.setIcon(theme.icon("record" if resume else "pause",
