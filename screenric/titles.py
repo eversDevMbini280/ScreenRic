@@ -83,16 +83,24 @@ def draw(painter, rect, item, t=None):
     painter.restore()
 
 
-def _card(p, rect, item, base):
-    font = QFont(p.font().family())
-    font.setPixelSize(max(6, round(base * 0.09)))
+CARD_FLAGS = Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignVCenter | Qt.TextDontClip
+
+
+def _card_place(rect, item, base, family):
+    font = QFont(family)
+    font.setPixelSize(max(6, round(base * item.size / 100)))
     font.setWeight(QFont.Bold)
-    p.setFont(font)
     margin = rect.width() * 0.06
+    return rect.adjusted(margin, 0, -margin, 0).translated(item.dx / 100 * rect.width(),
+                                                           item.dy / 100 * rect.height()), font
+
+
+def _card(p, rect, item, base):
+    area, font = _card_place(rect, item, base, p.font().family())
+    p.setFont(font)
     p.fillRect(rect, INK)
     p.setPen(PAPER)
-    p.drawText(rect.adjusted(margin, 0, -margin, 0),
-               Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignVCenter, item.text)
+    p.drawText(area, CARD_FLAGS, item.text)
 
 
 def _weigh(font, weight):
@@ -108,6 +116,9 @@ def bounds(rect, item, family):
     """Cadre d'un texte au repos, étiquette comprise ; None s'il est vide."""
     if not item.text.strip():
         return None
+    if getattr(item, "kind", "") == "card":
+        area, font = _card_place(rect, item, min(rect.height(), rect.width() * 0.75), family)
+        return QFontMetricsF(font).boundingRect(area, CARD_FLAGS, item.text).adjusted(-8, -4, 8, 4)
     return _layout(rect, item, min(rect.height(), rect.width() * 0.75), family).edges
 
 

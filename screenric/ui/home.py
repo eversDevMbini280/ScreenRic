@@ -7,14 +7,14 @@ from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, QStandardPaths, Qt,
 from PySide6.QtGui import (QColor, QContextMenuEvent, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtMultimedia import QMediaDevices
-from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView, QMenu,
+from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView,
                                QListWidget, QListWidgetItem, QPushButton, QStyle,
-                               QStyledItemDelegate, QVBoxLayout)
+                               QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from .. import capture
 from . import theme
 from .editor import button, folder_of
-from .glass import Backdrop, Glass, RecordButton, Tile, frost
+from .glass import Backdrop, Glass, Menu, RecordButton, Tile, frost
 from .panels import label
 from .splash import Splash
 
@@ -115,7 +115,7 @@ class Library(QListWidget):
         if not item:
             return
         self.setCurrentItem(item)
-        self.open_menu = menu = QMenu(self)
+        self.open_menu = menu = Menu(self)
         menu.addAction(theme.icon("play"), "Ouvrir", self.open_asked.emit)
         menu.addAction(theme.icon("trash"), "Supprimer", self.trash_asked.emit)
         menu.popup(e.globalPos())
@@ -245,7 +245,10 @@ class Home(Backdrop):
         head.addWidget(self.remove)
         head.addWidget(self.open)
         column.addLayout(head)
-        self.empty = Glass(20)
+        shelf = Glass(20)  # la carte est toujours là, avec ou sans vidéos
+        shelf_box = QVBoxLayout(shelf)
+        shelf_box.setContentsMargins(10, 10, 10, 10)
+        self.empty = QWidget()
         inner = QVBoxLayout(self.empty)
         inner.setSpacing(6)
         inner.addStretch()
@@ -256,13 +259,14 @@ class Home(Backdrop):
             line.setAlignment(Qt.AlignCenter)
             inner.addWidget(line)
         inner.addStretch()
-        column.addWidget(self.empty, 1)
+        shelf_box.addWidget(self.empty, 1)
         self.list = Library()
         self.list.itemActivated.connect(lambda _i: self.open_clicked.emit())
         self.list.open_asked.connect(self.open_clicked)
         self.list.trash_asked.connect(self.trash_clicked)
         self.list.itemSelectionChanged.connect(self._selection)
-        column.addWidget(self.list, 1)
+        shelf_box.addWidget(self.list, 1)
+        column.addWidget(shelf, 1)
         return column
 
     def _selection(self):

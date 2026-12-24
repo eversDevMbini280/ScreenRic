@@ -42,6 +42,9 @@ class Clip:
     fade_out: float = 0.0
     detached: bool = False  # tout le son est séparé : il vit alors dans Project.music
     sounds: dict = field(default_factory=dict)  # "mic", "system" -> Sound
+    size: int = 9  # texte d'un carton : taille et déplacement, en % de l'image
+    dx: float = 0.0
+    dy: float = 0.0
 
     def __post_init__(self):  # chaque morceau a ses réglages, même copié d'un autre
         self.sounds = {k: Sound(**s) if isinstance(s, dict) else replace(s) for k, s in self.sounds.items()}

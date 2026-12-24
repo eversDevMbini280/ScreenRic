@@ -744,3 +744,55 @@ def test_interview_plays_and_its_motion_can_be_set(editor):
     page.interview.choices["Papier"].click()
     assert text.dx == 12.0 and text.box_shape == "boxes"  # changer de modèle garde la place
     editor.player.pause()
+
+
+def test_unselected_text_moves_in_one_gesture_and_the_video_keeps_its_size(editor):
+    editor.resize(1300, 720)
+    editor.player.seek(1.0)
+    editor.add_text()
+    editor.timeline.select(None)
+    wait(lambda: editor.panel.width() == editor.PANEL)
+    view, text = editor.preview, editor.project.texts[0]
+    start, wide = view._bounds(text).center(), view.width()
+    QTest.mousePress(view, Qt.LeftButton, pos=start.toPoint())
+    for i in range(1, 9):
+        QTest.mouseMove(view, (start + QPoint(-8 * i, -9 * i)).toPoint())
+        QTest.qWait(30)
+        assert view.width() == wide
+    assert (view._bounds(text).center() - start - QPoint(-64, -72)).manhattanLength() < 3
+    QTest.mouseRelease(view, Qt.LeftButton, pos=(start + QPoint(-64, -72)).toPoint())
+    assert editor.timeline.selection == ("text", 0)
+    wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
+
+
+def test_title_card_text_moves_too(editor):
+    editor.resize(1300, 720)
+    editor.player.seek(0.0)
+    editor.add_card()
+    editor.timeline.select(None)
+    wait(lambda: editor.panel.width() == editor.PANEL)
+    editor.player.seek(0.5)
+    view = editor.preview
+    card = editor.player.current()[0]
+    start = view._bounds(card).center()
+    QTest.mousePress(view, Qt.LeftButton, pos=start.toPoint())
+    QTest.mouseMove(view, (start + QPoint(30, 25)).toPoint())
+    QTest.mouseMove(view, (start + QPoint(60, 50)).toPoint())
+    QTest.mouseRelease(view, Qt.LeftButton, pos=(start + QPoint(60, 50)).toPoint())
+    assert card.dx > 5 and card.dy > 5 and editor.timeline.selection[0] == "clip"
+
+
+def test_banner_thumbnails_play_by_themselves(editor):
+    editor.resize(1300, 720)
+    editor.player.seek(1.0)
+    editor.add_text()
+    page = editor.pages["text"]
+    page.rail.buttons[5].click()
+    first, last = list(page.interview.choices.values())[0], list(page.interview.choices.values())[-1]
+    wait(lambda: page.interview.clock.isActive() and not first.visibleRegion().isEmpty())
+    editor.window().activateWindow()
+    before, hidden = first.k, last.k
+    wait(lambda: first.k != before)
+    assert last.k == hidden  # hors de vue : rien n'est calculé
+    page.rail.buttons[0].click()
+    assert not page.interview.clock.isActive()

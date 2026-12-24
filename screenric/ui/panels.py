@@ -3,7 +3,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
-                           QRadialGradient)
+                           QPixmap, QRadialGradient)
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
@@ -263,12 +263,15 @@ class Blend(QWidget):
 
 
 class Choice(QAbstractButton):
-    """Vignette à choisir ; elle joue son effet quand la souris passe dessus."""
+    """Vignette à choisir. Son effet se joue sans arrêt dans une galerie vivante, sinon au survol."""
     REST = 0.4  # instant montré au repos
+    END = 1.8  # durée d'un tour, repos compris
+    live = back = False  # back : l'effet se rejoue à l'envers avant la fin du tour
 
     def __init__(self, key, text, art):
         super().__init__(text=text, checkable=True, accessibleName=text)
         self.key, self.art, self.k = key, art, self.REST
+        self.frames = {}  # images déjà dessinées d'une boucle
         self.setFixedHeight(66)
         self.setMinimumWidth(80)
         self.setCursor(Qt.PointingHandCursor)
@@ -279,17 +282,39 @@ class Choice(QAbstractButton):
         return QSize(92, 66)
 
     def _step(self):
-        self.k = self.k + 0.04 if self.k < 1.4 else 0.0  # une courte pause à la fin
+        self.k = self.k + 0.04 if self.k < self.END else 0.0  # une courte pause à la fin
         self.update()
 
     def enterEvent(self, _e):
-        self.k = 0.0
-        self.timer.start()
+        self.k = 0.0  # au survol, l'effet repart du début
+        if not self.live:
+            self.timer.start()
 
     def leaveEvent(self, _e):
+        if self.live:
+            return
         self.timer.stop()
         self.k = self.REST
         self.update()
+
+    def _draw(self, p, r):
+        k = min(1.0, self.k, max(0.0, self.END - 0.3 - self.k)) if self.back else min(1.0, self.k)
+        if not self.live:
+            self.art(p, r, self.key, k)
+            return
+        ratio, n = self.devicePixelRatioF(), round(k * 25)
+        frame = self.frames.get((n, self.width(), ratio))
+        if frame is None:
+            frame = QPixmap((r.size() * ratio).toSize())
+            frame.setDevicePixelRatio(ratio)
+            frame.fill(Qt.transparent)
+            q = QPainter(frame)
+            q.setFont(p.font())
+            q.setRenderHint(QPainter.Antialiasing)
+            self.art(q, QRectF(0, 0, r.width(), r.height()), self.key, n / 25)
+            q.end()
+            self.frames[n, self.width(), ratio] = frame
+        p.drawPixmap(r.topLeft(), frame)
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -300,7 +325,7 @@ class Choice(QAbstractButton):
         p.save()
         p.setClipPath(shape)
         p.fillRect(r, QColor(255, 255, 255, 22))
-        self.art(p, r, self.key, min(1.0, self.k))
+        self._draw(p, r)
         p.restore()
         on = self.isChecked() or self.hasFocus()
         p.setPen(QPen(QColor(theme.LIT if self.isChecked() else theme.TEXT) if on
@@ -344,6 +369,10 @@ def animation_art(p, r, key, k):
     titles.draw(p, r, sample, k)
 
 
+def leaving_art(p, r, key, k):
+    animation_art(p, r, key, 1 - k)  # une sortie est l'entrée jouée à l'envers
+
+
 class Gallery(QWidget):
     picked = Signal(str)
 
@@ -360,6 +389,34 @@ class Gallery(QWidget):
             self.group.addButton(c)
             self.choices[key] = c
         self.show_only(names)
+
+    def play(self, end=Choice.END, back=False):
+        """Toutes les vignettes visibles jouent leur effet en boucle."""
+        self.clock = QTimer(self, interval=40)
+        self.clock.timeout.connect(self._tick)
+        for i, c in enumerate(self.choices.values()):
+            c.live, c.END, c.back = True, end, back
+            c.k = i * 0.37 % end  # décalées, pour ne pas toutes clignoter ensemble
+        return self
+
+    clock = None
+
+    def _tick(self):
+        if not self.window().isActiveWindow():
+            return  # rien ne tourne quand on travaille dans une autre fenêtre
+        for c in self.choices.values():
+            if c.isVisible() and not c.visibleRegion().isEmpty():
+                c._step()
+
+    def showEvent(self, _e):
+        if self.clock:
+            self.clock.start()
+
+    def hideEvent(self, _e):
+        if self.clock:
+            self.clock.stop()
+            for c in self.choices.values():
+                c.frames.clear()
 
     def show_only(self, keys):
         for key, c in self.choices.items():
@@ -720,7 +777,7 @@ class TextPage(Page):
 
         box = self.card()
         box.addWidget(label("Première ligne : le nom. Deuxième ligne : la fonction.", "muted"))
-        self.interview = models(styles.INTERVIEW, interview_art, self._apply_interview)
+        self.interview = models(styles.INTERVIEW, interview_art, self._apply_interview).play(3.3, back=True)
         self.motions = {}
         row = QHBoxLayout()
         for field, text in (("anim_in", "Entrée"), ("anim_out", "Sortie")):
@@ -741,9 +798,9 @@ class TextPage(Page):
         box.addWidget(self.interview)
         box.addStretch()
 
-        for field in ("anim_in", "anim_out"):
+        for field, art in (("anim_in", animation_art), ("anim_out", leaving_art)):
             box = self.card()
-            self.bind(box, Gallery(titles.ANIMATIONS, animation_art), field, demo=True)
+            self.bind(box, Gallery(titles.ANIMATIONS, art).play(), field, demo=True)
             box.addStretch()
         self.time = self.bind(self.column, Level("Durée de l'animation", 30, 1, seconds), "anim_time", 10)
         self.open(0)
@@ -929,7 +986,7 @@ class CutPage(Page):
         self.title.setText("Transition")
         self.area, box = scrolled()
         self.column.addWidget(self.area, 1)
-        self.gallery = self.bind(box, Gallery(transitions.NAMES, transition_art), "transition", demo=True)
+        self.gallery = self.bind(box, Gallery(transitions.NAMES, transition_art).play(), "transition", demo=True)
         box.addStretch()
         self.bind(self.column, Level("Durée", 20, 2, seconds), "transition_time", 10, demo=True)
         row = QHBoxLayout()

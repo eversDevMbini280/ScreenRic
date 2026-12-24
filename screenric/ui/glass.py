@@ -9,7 +9,7 @@ from PySide6.QtCore import (QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QVa
                             Signal)
 from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
-from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from ..signature import COLORS
@@ -122,6 +122,16 @@ class Glass(QFrame):
         edge.setColorAt(1, QColor(255, 255, 255, 42))
         p.setPen(QPen(edge, 1))
         p.drawPath(shape)
+
+
+class Menu(QMenu):
+    """Menu aux coins vraiment ronds : sa fenêtre est transparente autour de la forme."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
 
 
 class MenuRow(QStyledItemDelegate):

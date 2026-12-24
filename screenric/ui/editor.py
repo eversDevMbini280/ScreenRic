@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QSize, QStandardPaths, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton,
+                               QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import audio, beats, transitions
@@ -15,7 +15,7 @@ from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
-from .glass import Backdrop, Dialog, Glass, Select, tell
+from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
 from .panels import CalmSlider, CutPage, SoundPage, TextPage, label
 from .preview import Player, Preview
 from .tasks import Task, run
@@ -89,10 +89,10 @@ class Editor(Backdrop):
 
         self.player.moved.connect(self._moved)
         self.player.state_changed.connect(self._play_state)
-        self.preview.picked.connect(lambda i: self.timeline.select(None if i is None else ("text", i)))
+        self.preview.picked.connect(self.timeline.select)
         self.preview.grabbed.connect(self.new_step)
         self.preview.edited.connect(lambda values: self.edit(**values))
-        self.preview.dropped.connect(self._text_dropped)
+        self.preview.released.connect(self._text_dropped)
         self.preview.typed.connect(self._write)
         self.timeline.seeked.connect(self.player.seek)
         self.timeline.selected.connect(self._selected)
@@ -248,6 +248,9 @@ class Editor(Backdrop):
 
     def _resize_panel(self, width):
         """Les options se déploient et poussent la vidéo sur le côté."""
+        if self.preview.holding:  # pas pendant qu'on déplace un texte : au relâchement
+            self.wanted_width = width
+            return
         if (self.unfold.endValue() or self.PANEL) == width:
             return
         self.unfold.stop()
@@ -323,7 +326,8 @@ class Editor(Backdrop):
     def _selected(self, what):
         item = self.current()
         self.last_edit = None
-        self.preview.still = item if what and what[0] == "text" else None
+        self.preview.still = item if isinstance(item, Text) or getattr(item, "kind", "") == "card" \
+            and what[0] == "clip" else None
         name = None
         if item:
             name = {"text": "text", "cut": "cut"}.get(what[0], "sound")
@@ -354,10 +358,16 @@ class Editor(Backdrop):
         self.player.frame.emit()
         self.save_timer.start()
 
-    def _text_dropped(self):
-        """Fin d'un déplacement ou d'un agrandissement à la souris."""
-        self.new_step()
-        self.pages["text"].load(self.current())
+    wanted_width = None
+
+    def _text_dropped(self, moved):
+        """La souris est relâchée : fin d'un clic, d'un déplacement ou d'un agrandissement."""
+        if moved:
+            self.new_step()
+            self.pages["text"].load(self.current())
+        if self.wanted_width:
+            width, self.wanted_width = self.wanted_width, None
+            self._resize_panel(width)
 
     def _write(self):
         """Double-clic sur un texte de l'image : on l'écrit."""
@@ -624,10 +634,7 @@ class Editor(Backdrop):
 
     def _menu(self, where):
         kind, i = self.timeline.selection or (None, 0)
-        menu = QMenu(self)
-        menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        menu.setAttribute(Qt.WA_TranslucentBackground)
-        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu = Menu(self)
 
         def add(text, icon, action, keys="", enabled=True):
             a = menu.addAction(theme.icon(icon), text, action)
