@@ -8,16 +8,16 @@ from .. import audio, ffmpeg
 from . import theme
 
 RULER = 24
-ROWS = [("text", "Texte", 28, theme.TITLE), ("clip", "Vidéo", 58, theme.VIDEO),
-        ("mic", "Micro", 36, theme.MIC), ("system", "Son du PC", 36, theme.SYSTEM),
-        ("music", "Musique", 30, theme.MUSIC)]
+ROWS = [("text", "Texte", 28), ("clip", "Vidéo", 58),
+        ("mic", "Micro", 36), ("system", "Son du PC", 36),
+        ("music", "Musique", 30)]
 GAP, EDGE, LEAD = 4, 7, 12
 PEAKS = 50  # mesures par seconde
 
 
 def row_top(name):
     y = RULER + GAP
-    for key, _label, height, _color in ROWS:
+    for key, _label, height in ROWS:
         if key == name:
             return y, height
         y += height + GAP
@@ -47,11 +47,10 @@ class Headers(QWidget):
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        for key, label, height, color in ROWS:
+        for key, label, height in ROWS:
             y, _ = row_top(key)
-            p.fillRect(QRectF(0, y + 4, 3, height - 8), QColor(color))
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(12, y, 80, height), Qt.AlignVCenter, label)
+            p.drawText(QRectF(2, y, 88, height), Qt.AlignVCenter, label)
 
 
 class Timeline(QWidget):
@@ -209,7 +208,7 @@ class Timeline(QWidget):
             if r.intersects(view):
                 getattr(self, f"_draw_{kind}")(p, i, r, view)
                 if self.selection == (kind, i):
-                    p.setPen(QPen(QColor(theme.TEXT), 2))
+                    p.setPen(QPen(QColor(theme.REC), 2.5))
                     p.setBrush(Qt.NoBrush)
                     p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5)
         if self.drop is not None:
@@ -252,7 +251,7 @@ class Timeline(QWidget):
             self._block(p, r, theme.RAISED)
             self._label(p, r, c.text, theme.TEXT)
             return
-        self._block(p, r, theme.VIDEO)
+        self._block(p, r, theme.BLOCK)
         step, images = self.thumbs.get(self.project.sources[c.source].path, (0, []))
         if images:
             p.save()
@@ -266,13 +265,13 @@ class Timeline(QWidget):
                     p.drawImage(QRectF(x, r.top() + 2, w, r.height() - 4), image)
                 x += w
             p.restore()
-        for name, color in (("mic", theme.MIC), ("system", theme.SYSTEM)):
+        for name in ("mic", "system"):
             wave = self.waves.get((c.source, name))
             if wave is not None:
                 y, h = row_top(name)
                 row = QRectF(r.left(), y, r.width(), h)
                 self._block(p, row, theme.SURFACE)
-                self._wave(p, row, view, wave, c.start, color, self.project.mix[name])
+                self._wave(p, row, view, wave, c.start, theme.WAVE, self.project.mix[name])
 
     def _wave(self, p, r, view, wave, offset, color, volume):
         p.setPen(QPen(QColor(color), 1))
@@ -291,13 +290,13 @@ class Timeline(QWidget):
                 p.drawLine(int(x), int(middle - h), int(x), int(middle + h))
 
     def _draw_text(self, p, i, r, _view):
-        self._block(p, r, theme.TITLE)
+        self._block(p, r, theme.TEXT)
         self._label(p, r, self.project.texts[i].text, theme.BG)
 
     def _draw_music(self, p, i, r, view):
         m = self.project.music[i]
         self._block(p, r, theme.SURFACE)
         if (wave := self.waves.get(("music", m.path))) is not None:
-            self._wave(p, r, view, wave, 0.0, theme.MUSIC, self.project.mix["music"])
+            self._wave(p, r, view, wave, 0.0, theme.WAVE, self.project.mix["music"])
 
 

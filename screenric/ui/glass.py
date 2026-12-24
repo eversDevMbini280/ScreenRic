@@ -5,22 +5,22 @@ presque rien au processeur.
 """
 from functools import lru_cache
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+from PySide6.QtCore import (QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QVariantAnimation,
+                            Signal)
+from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from . import theme
 
-LIGHTS = (  # position et rayon relatifs, couleur, intensité
-    (0.02, 0.05, 0.60, "#FF5B3E", 150), (0.42, -0.10, 0.50, "#F0338F", 135),
-    (0.98, 0.10, 0.55, "#6A3DFF", 170), (0.85, 1.05, 0.55, "#1E7BFF", 130),
-    (0.15, 1.10, 0.50, "#B02BD9", 130))
+LIGHTS = (  # position et rayon relatifs, couleur, intensité : un plateau éclairé en rouge
+    (0.00, 0.00, 0.55, "#FF4F3A", 95), (0.70, 1.10, 0.60, "#B51F14", 130),
+    (1.00, 0.00, 0.50, "#8F8688", 60), (0.10, 1.10, 0.45, "#6B6163", 60))
 # Les trois formes du logo, en grand : x, y, largeur, hauteur (relatifs à la hauteur), couleurs.
-SHAPES = ((0.02, 0.30, 0.56, 0.66, "#FF7A4D", "#F0338F"),
-          (0.68, 0.30, 0.20, 0.29, "#FFD36B", "#FF8A3D"),
-          (0.68, 0.67, 0.20, 0.29, "#5FF0D6", "#1E9BFF"))
+SHAPES = ((0.02, 0.30, 0.56, 0.66, "#FF5D48", "#A81A10"),
+          (0.68, 0.30, 0.20, 0.29, "#6A6264", "#393336"),
+          (0.68, 0.67, 0.20, 0.29, "#4B4547", "#262124"))
 
 
 @lru_cache(maxsize=6)
@@ -77,7 +77,7 @@ def frost(p, area, shape, widget, tint=178):
     p.setClipPath(shape, Qt.IntersectClip)
     if page:
         p.drawPixmap(area, page.layers()[1], QRect(widget.mapTo(page, area.topLeft()), area.size()))
-    p.fillRect(area, QColor(24, 14, 46, tint))
+    p.fillRect(area, QColor(20, 17, 20, tint))
     p.restore()
 
 
@@ -142,12 +142,12 @@ class Select(QComboBox):
 
 
 class Tile(QAbstractButton):
-    """Grande touche marche/arrêt pour choisir ce qu'on enregistre."""
+    """Grande touche marche/arrêt. Le témoin rouge veut dire « sera enregistré »."""
 
-    def __init__(self, icon, text, color):
+    def __init__(self, icon, text):
         super().__init__(text=text, checkable=True)
         self.setAccessibleName(text)
-        self.color, self.shape = QColor(color), icon
+        self.shape = icon
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumSize(130, 92)
         self.setAttribute(Qt.WA_Hover)
@@ -159,26 +159,91 @@ class Tile(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on, enabled = self.isChecked(), self.isEnabled()
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        fill = QColor(self.color) if on else QColor(255, 255, 255)
-        fill.setAlpha((62 if on else 16) + (16 if self.underMouse() and enabled else 0))
-        edge = QColor(self.color) if on else QColor(255, 255, 255, 46)
-        if self.hasFocus():
-            edge = QColor(theme.TEXT)
-        p.setPen(QPen(edge, 2 if self.hasFocus() else 1.2))
-        p.setBrush(fill)
-        p.drawRoundedRect(r, 16, 16)
-        badge = QRectF(12, 12, 36, 36)
-        p.setPen(Qt.NoPen)
-        p.setBrush(self.color if on else QColor(255, 255, 255, 26))
-        p.drawRoundedRect(badge, 11, 11)
-        tint = theme.BG if on else theme.MUTED if enabled else theme.DIM
-        theme.icon(self.shape, tint).paint(p, badge.adjusted(8, 8, -8, -8).toRect())
-        p.setBrush(self.color if on else Qt.NoBrush)  # témoin allumé, comme sur une caméra
-        p.setPen(QPen(self.color if on else QColor(theme.DIM), 1.6))
-        p.drawEllipse(QPointF(self.width() - 20, 22), 4, 4)
-        p.setPen(QColor(theme.TEXT if on else theme.MUTED if enabled else theme.DIM))
-        p.drawText(QRectF(13, 52, self.width() - 22, 34), Qt.AlignVCenter | Qt.TextWordWrap, self.text())
+        ink = theme.DIM if not enabled else theme.TEXT if on else theme.MUTED
+        lift = 14 if self.underMouse() and enabled else 0
+        focus = self.hasFocus()
+        p.setPen(QPen(QColor(theme.TEXT) if focus else QColor(255, 255, 255, 110 if on else 34),
+                      2 if focus else 1))
+        p.setBrush(QColor(255, 255, 255, (40 if on else 10) + lift))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 16, 16)
+        theme.icon(self.shape, ink).paint(p, QRect(14, 15, 24, 24))
+        p.setPen(QPen(QColor(theme.REC if on else theme.DIM), 1.6))
+        p.setBrush(QColor(theme.REC) if on else Qt.NoBrush)
+        p.drawEllipse(QPointF(self.width() - 21, 23), 4.5, 4.5)
+        p.setPen(QColor(ink))
+        p.drawText(QRectF(14, 50, self.width() - 22, 34), Qt.AlignVCenter | Qt.TextWordWrap, self.text())
+
+
+class RecordButton(QWidget):
+    """Un seul bouton qui change avec la situation : enregistrer, puis arrêter ou mettre en pause."""
+    record_clicked, pause_clicked, stop_clicked = Signal(), Signal(), Signal()
+    HEIGHT = 56
+
+    def __init__(self):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.main, self.pause = QPushButton(), QPushButton()
+        for b in (self.main, self.pause):
+            b.setFixedHeight(self.HEIGHT)
+            b.setIconSize(QSize(20, 20))
+            b.setCursor(Qt.PointingHandCursor)
+        self.main.clicked.connect(lambda: (self.record_clicked if self.state == "idle"
+                                           else self.stop_clicked).emit())
+        self.pause.clicked.connect(self.pause_clicked)
+        self.pause.setStyleSheet("padding: 0; border-radius: 18px;")
+        self.slide = QVariantAnimation(self, duration=260, easingCurve=QEasingCurve.OutCubic)
+        self.slide.valueChanged.connect(self._reveal)
+        row.addWidget(self.main, 1)
+        row.addWidget(self.pause)
+        self.state, self.time = "", "00:00"
+        self._reveal(0)
+        self.set_state("idle")
+
+    def _reveal(self, width):
+        self.layout().setSpacing(min(8, width))
+        self.pause.setFixedWidth(max(1, width))
+        self.pause.setVisible(width > 0)
+
+    def set_state(self, state):
+        """idle, waiting, recording, paused ou saving."""
+        if state == self.state:
+            return
+        self.state = state
+        live = state in ("recording", "paused")
+        self.main.setProperty("role", "record" if state == "idle" else "live")
+        self.main.style().polish(self.main)
+        self.main.setEnabled(state == "idle" or live)
+        self.main.setIcon(theme.icon("stop", "#FFFFFF", 22) if live else
+                          theme.icon("record", theme.BG, 22) if state == "idle" else QIcon())
+        resume = state == "paused"
+        name = "Reprendre" if resume else "Mettre en pause"
+        self.pause.setIcon(theme.icon("record" if resume else "pause",
+                                      theme.REC if resume else theme.TEXT))
+        self.pause.setToolTip(name)
+        self.pause.setAccessibleName(name)
+        self.pause.setEnabled(live)
+        self._caption()
+        end = self.HEIGHT if live else 0
+        if self.isVisible():
+            self.slide.stop()
+            self.slide.setStartValue(self.pause.width() if self.pause.isVisible() else 0)
+            self.slide.setEndValue(end)
+            self.slide.start()
+        else:
+            self._reveal(end)
+
+    def set_time(self, text):
+        self.time = text
+        self._caption()
+
+    def _caption(self):
+        self.main.setText({"idle": "Enregistrer", "waiting": "Choisis quoi filmer…",
+                           "recording": f"Arrêter  {self.time}", "paused": f"En pause  {self.time}",
+                           "saving": "Sauvegarde…"}[self.state])
+        self.main.setAccessibleName("Arrêter l'enregistrement" if self.state in ("recording", "paused")
+                                    else self.main.text())
 
 
 class Dialog(QDialog):

@@ -167,15 +167,13 @@ class Editor(Backdrop):
         row.addWidget(self.scroll, 1)
         return row
 
-    def _slider(self, text, value_of, store, key, on_change, color=None):
+    def _slider(self, text, value_of, store, key, on_change):
         """Une ligne : nom, curseur, valeur."""
         row = QWidget()
         grid = QGridLayout(row)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setVerticalSpacing(0)
         name = QLabel(text)
-        if color:
-            name.setStyleSheet(f"color: {color};")
         value = QLabel(alignment=Qt.AlignRight)
         slider = QSlider(Qt.Horizontal, minimum=0, maximum=value_of, accessibleName=text)
 
@@ -219,9 +217,8 @@ class Editor(Backdrop):
         box.addSpacing(8)
         box.addWidget(label("Volumes", "heading"))
         mix = lambda: self.project.mix
-        for key, text, color in (("mic", "Micro", theme.MIC), ("system", "Son du PC", theme.SYSTEM),
-                                 ("music", "Musique", theme.MUSIC)):
-            box.addWidget(self._slider(text, 200, mix, key, self._mix_changed, color))
+        for key, text in (("mic", "Micro"), ("system", "Son du PC"), ("music", "Musique")):
+            box.addWidget(self._slider(text, 200, mix, key, self._mix_changed))
         box.addStretch()
         area = QScrollArea(widget=sound, widgetResizable=True)
         area.setFrameShape(QFrame.NoFrame)

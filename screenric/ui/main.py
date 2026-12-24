@@ -26,7 +26,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
         self.home = Home()
-        self.home.record_clicked.connect(self.record)
+        self.home.record.record_clicked.connect(self.record)
+        self.home.record.pause_clicked.connect(self._toggle_pause)
+        self.home.record.stop_clicked.connect(self._stop)
         self.home.open_clicked.connect(self.open_selected)
         self.home.trash_clicked.connect(self.trash)
         self.stack.addWidget(self.home)
@@ -50,7 +52,7 @@ class MainWindow(QMainWindow):
         except (OSError, RuntimeError) as e:
             self._failed(str(e))
             return
-        self.home.record.setEnabled(False)
+        self.home.set_state("waiting")
         self.elapsed, self.since = 0.0, None
         self.bar = ControlBar()
         self.bar.pause_clicked.connect(self._toggle_pause)
@@ -67,6 +69,7 @@ class MainWindow(QMainWindow):
 
     def _started(self):
         self.since = time.monotonic()
+        self.home.set_state("recording")
         self.bar.set_paused(False)
         self.bar.pause.setEnabled(True)
         if not self.bar.isVisible():
@@ -75,6 +78,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_pause(self):
         self.bar.pause.setEnabled(False)
+        self.home.record.pause.setEnabled(False)
         if self.bar.paused:
             self.recorder.resume()
         else:
@@ -87,17 +91,20 @@ class MainWindow(QMainWindow):
             self.since = None
 
     def _paused(self):
+        self.home.set_state("paused")
         self.bar.set_paused(True)
         self.bar.pause.setEnabled(True)
 
     def _stop(self):
         self._hold()
+        self.home.set_state("saving")
         self.bar.setEnabled(False)
         self.recorder.stop()
 
     def _clock(self):
         now = self.elapsed + (time.monotonic() - self.since if self.since else 0)
         self.bar.time.setText(theme.clock(now))
+        self.home.record.set_time(theme.clock(now))
         if self.since and free_space(self.folder) < RESERVE:
             self._stop()
             self.disk_full = True
@@ -114,7 +121,8 @@ class MainWindow(QMainWindow):
         if self.recorder:
             self.recorder.deleteLater()
             self.recorder = None
-        self.home.record.setEnabled(True)
+        self.home.set_state("idle")
+        self.home.record.set_time("00:00")
         self.showNormal()
         self.raise_()
         self.activateWindow()

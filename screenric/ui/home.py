@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, Q
 from .. import capture
 from . import theme
 from .editor import button, folder_of, label
-from .glass import Backdrop, Glass, Tile, frost
+from .glass import Backdrop, Glass, RecordButton, Tile, frost
 
 RESERVE = 1_000_000_000  # espace disque toujours laissé libre
-SOURCES = (("mic", "mic", "Mon micro", theme.MIC, True),
-           ("system", "speaker", "Le son du PC", theme.SYSTEM, True),
-           ("webcam", "video", "Ma webcam", theme.TITLE, False),
-           ("cursor", "cursor", "Le curseur", theme.MUSIC, True))
+SOURCES = (("mic", "mic", "Mon micro", True),
+           ("system", "speaker", "Le son du PC", True),
+           ("webcam", "video", "Ma webcam", False),
+           ("cursor", "cursor", "Le curseur", True))
 QUALITIES = (("light", "Légère", "Environ 1 Go par heure"),
              ("balanced", "Équilibrée", "Environ 2 Go par heure"),
              ("sharp", "Très nette", "Environ 4 Go par heure"))
@@ -62,8 +62,8 @@ class Card(QStyledItemDelegate):
             p.drawPixmap(image, cover, QRectF((cover.width() - w) / 2, (cover.height() - h) / 2, w, h))
         else:
             fill = QLinearGradient(image.topLeft(), image.bottomRight())
-            fill.setColorAt(0, QColor("#F0338F"))
-            fill.setColorAt(1, QColor("#6A3DFF"))
+            fill.setColorAt(0, QColor("#4B4547"))
+            fill.setColorAt(1, QColor("#262124"))
             p.fillRect(image, fill)
             theme.icon("video", theme.TEXT).paint(
                 p, QRectF(image.center().x() - 18, image.center().y() - 18, 36, 36).toRect())
@@ -73,7 +73,7 @@ class Card(QStyledItemDelegate):
         badge.moveBottomRight(image.bottomRight())
         badge.translate(-8, -8)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(18, 10, 36, 215))
+        p.setBrush(QColor(18, 16, 19, 215))
         p.drawRoundedRect(badge, 8, 8)
         p.setPen(QColor(theme.TEXT))
         p.drawText(badge, Qt.AlignCenter, length)
@@ -113,7 +113,7 @@ class Library(QListWidget):
 
 
 class Home(Backdrop):
-    record_clicked, open_clicked, trash_clicked = Signal(), Signal(), Signal()
+    open_clicked, trash_clicked = Signal(), Signal()
 
     def __init__(self):
         super().__init__()
@@ -144,8 +144,8 @@ class Home(Backdrop):
         grid = QGridLayout()
         grid.setSpacing(10)
         self.checks = {}
-        for i, (key, shape, text, color, default) in enumerate(SOURCES):
-            tile = Tile(shape, text, color)
+        for i, (key, shape, text, default) in enumerate(SOURCES):
+            tile = Tile(shape, text)
             tile.setChecked(self.settings.value(key, default, bool))
             self.checks[key] = tile
             grid.addWidget(tile, i // 2, i % 2)
@@ -177,9 +177,7 @@ class Home(Backdrop):
         box.addWidget(self.detail)
         box.addStretch()
         box.addSpacing(14)
-        self.record = button("Enregistrer", "record", "record", clicked=self.record_clicked.emit)
-        self.record.setMinimumHeight(56)
-        self.record.setCursor(Qt.PointingHandCursor)
+        self.record = RecordButton()
         box.addWidget(self.record)
         box.addSpacing(10)
         self.disk = label("", "muted")
@@ -221,6 +219,17 @@ class Home(Backdrop):
         chosen = bool(self.list.selectedItems())
         self.remove.setVisible(chosen)
         self.open.setVisible(chosen)
+
+    def set_state(self, state):
+        """Pendant un enregistrement, seuls Pause et Arrêter restent actifs."""
+        self.record.set_state(state)
+        idle = state == "idle"
+        for key, tile in self.checks.items():
+            tile.setEnabled(idle and (key != "webcam" or bool(QMediaDevices.videoInputs())))
+        for b in self.quality.buttons():
+            b.setEnabled(idle)
+        for w in (self.list, self.open, self.remove):
+            w.setEnabled(idle)
 
     def selected(self):
         items = self.list.selectedItems()

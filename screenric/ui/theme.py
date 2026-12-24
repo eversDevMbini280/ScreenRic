@@ -6,14 +6,14 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-BG = "#150F26"
+BG = "#121013"
 # Voiles blancs posés sur le verre (#AARRGGBB).
 SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#42FFFFFF"
-SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
-TEXT, MUTED, DIM = "#FBF7FF", "#DDD3EE", "#9486B3"
-REC, HOT = "#FF5B3E", "#F0338F"
-# Une couleur par piste, reprise partout où cette piste apparaît.
-MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
+SOLID = "#262226"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
+TEXT, MUTED, DIM = "#FAF7F5", "#D3CCCB", "#8E8685"
+# Une seule couleur d'accent : le rouge du logo. DEEP est sa version pour texte blanc.
+REC, DEEP = "#FF4F3A", "#D42A1C"
+WAVE, BLOCK = "#C9C1BF", "#5A5355"  # formes d'onde et blocs de la timeline
 
 HERE = Path(__file__).parent.as_posix()
 
@@ -32,14 +32,17 @@ QPushButton:pressed {{ background: #1AFFFFFF; }}
 QPushButton:focus {{ border-color: {TEXT}; }}
 QPushButton:disabled {{ color: {DIM}; background: {SURFACE}; }}
 QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; border-color: {TEXT}; }}
-QPushButton[role="primary"]:hover {{ background: #E6DAFB; }}
-QPushButton[role="primary"]:focus {{ border: 2px solid {TITLE}; }}
+QPushButton[role="primary"]:hover {{ background: #E4DEDB; }}
+QPushButton[role="primary"]:focus {{ border: 2px solid {REC}; }}
 QPushButton[role="primary"]:disabled {{ background: {SURFACE}; color: {DIM}; border-color: {LINE}; }}
 QPushButton[role="record"] {{ color: {BG}; font-weight: 800; font-size: 17px; border-radius: 18px;
-  border: 1px solid #80FFFFFF;
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB25E, stop:0.5 #FF7A5C, stop:1 #FF6FB0); }}
-QPushButton[role="record"]:hover {{
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFC583, stop:0.5 #FF937A, stop:1 #FF8CC1); }}
+  border: 1px solid {REC}; background: {REC}; }}
+QPushButton[role="record"]:hover {{ background: #FF6A57; }}
+QPushButton[role="live"] {{ color: #FFFFFF; font-weight: 800; font-size: 17px; border-radius: 18px;
+  border: 1px solid {DEEP}; background: {DEEP}; }}
+QPushButton[role="live"]:hover {{ background: #BC2216; }}
+QPushButton[role="live"]:focus {{ border: 2px solid {TEXT}; }}
+QPushButton[role="live"]:disabled {{ color: {MUTED}; background: {SURFACE}; border-color: {LINE}; }}
 QPushButton[role="record"]:focus {{ border: 2px solid {TEXT}; }}
 QPushButton[role="record"]:disabled {{ background: {SURFACE}; color: {DIM}; }}
 QPushButton[role="flat"] {{ background: transparent; border-color: transparent; padding: 8px 11px; }}
@@ -49,7 +52,9 @@ QPushButton[role="segment"] {{ background: {SURFACE}; border-color: transparent;
   padding: 9px 4px; font-size: 13px; }}
 QPushButton[role="segment"]:hover {{ background: {RAISED}; }}
 QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
-QPushButton[role="segment"]:focus {{ border-color: {TITLE}; }}
+QPushButton[role="segment"]:focus {{ border-color: {REC}; }}
+QPushButton[role="segment"]:disabled {{ color: {DIM}; }}
+QPushButton[role="segment"]:checked:disabled {{ background: {RAISED}; color: {MUTED}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QCheckBox {{ spacing: 12px; padding: 5px 0; background: transparent; }}
 QCheckBox:disabled {{ color: {DIM}; }}
@@ -58,7 +63,7 @@ QCheckBox::indicator {{ width: 40px; height: 24px; image: url("{HERE}/switch-off
 QCheckBox::indicator:checked {{ image: url("{HERE}/switch-on.svg"); }}
 QCheckBox::indicator:focus {{ border-color: {TEXT}; }}
 QComboBox, QLineEdit, QPlainTextEdit {{ background: {SURFACE}; border: 1px solid {LINE};
-  border-radius: 12px; padding: 9px 13px; selection-background-color: {TITLE};
+  border-radius: 12px; padding: 9px 13px; selection-background-color: {REC};
   selection-color: {BG}; }}
 QComboBox:hover {{ background: {RAISED}; }}
 QComboBox:focus, QComboBox:on, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {TEXT}; }}
@@ -72,10 +77,10 @@ QListView#menu::item:hover, QListView#menu::item:selected {{ background: {TEXT};
 QSlider {{ background: transparent; min-height: 24px; }}
 QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {RAISED}; }}
 QSlider::sub-page:horizontal {{ border-radius: 3px;
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {VIDEO}, stop:1 {TITLE}); }}
+  background: {REC}; }}
 QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;
   background: {TEXT}; }}
-QSlider::handle:horizontal:focus {{ background: {MIC}; }}
+QSlider::handle:horizontal:focus {{ border: 3px solid {REC}; width: 14px; height: 14px; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:horizontal {{ height: 8px; background: transparent; }}
 QScrollBar:vertical {{ width: 8px; background: transparent; }}
@@ -84,7 +89,7 @@ QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QProgressBar {{ background: {RAISED}; border: none; border-radius: 4px; max-height: 8px; }}
 QProgressBar::chunk {{ border-radius: 4px;
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {REC}, stop:1 {HOT}); }}
+  background: {REC}; }}
 QToolTip {{ background: {SOLID}; border: 1px solid {LINE}; padding: 6px; }}
 """
 

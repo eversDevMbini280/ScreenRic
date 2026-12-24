@@ -111,3 +111,49 @@ def test_menu_rows_do_not_overlap(editor):
     assert rows[-1].bottom() <= view.viewport().height()
     dialog.format.hidePopup()
     dialog.close()
+
+
+def test_record_button_transforms(tmp_path, monkeypatch):
+    """Enregistrer devient Arrêter + Pause, puis revient à son état de départ."""
+    from PySide6.QtCore import QObject, Signal
+
+    from screenric.ui import home, main
+
+    class FakeRecorder(QObject):
+        started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
+
+        def begin(self):
+            self.started.emit()
+
+        def resume(self):
+            self.started.emit()
+
+        def pause(self):
+            self.paused.emit()
+
+        def stop(self):
+            self.failed.emit("")
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    for module in (home, main):
+        monkeypatch.setattr(module, "library", lambda: tmp_path)
+        monkeypatch.setattr(module, "free_space", lambda _p: 10**11)
+    monkeypatch.setattr(main.capture, "create", lambda *_: FakeRecorder())
+    window = main.MainWindow()
+    window.home.checks["webcam"].setChecked(False)
+    window.show()
+    dock = window.home.record
+    assert dock.main.text() == "Enregistrer" and not dock.pause.isVisibleTo(dock)
+    dock.main.click()
+    wait(lambda: dock.pause.width() == dock.HEIGHT)
+    assert dock.main.text().startswith("Arrêter")
+    assert not window.home.checks["mic"].isEnabled()
+    dock.pause.click()
+    assert dock.main.text().startswith("En pause") and window.bar.paused
+    dock.pause.click()
+    assert dock.state == "recording"
+    dock.main.click()
+    wait(lambda: not dock.pause.isVisibleTo(dock))
+    assert dock.main.text() == "Enregistrer"
+    assert window.recorder is None and window.home.checks["mic"].isEnabled()
+    window.home.settings.sync()
