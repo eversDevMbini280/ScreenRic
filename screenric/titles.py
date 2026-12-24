@@ -2,7 +2,7 @@
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-INK, PAPER = QColor("#15171C"), QColor("#F1EEE7")
+INK, PAPER = QColor("#12242B"), QColor("#F5F1E6")
 
 
 def draw(painter, rect, item):
@@ -29,7 +29,7 @@ def draw(painter, rect, item):
         area.adjust(pad, pad, -pad, -pad)
         box = painter.boundingRect(area, int(flags | vertical), item.text)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(21, 23, 28, 205))
+        painter.setBrush(QColor(18, 36, 43, 215))
         painter.drawRoundedRect(box.adjusted(-pad * 1.4, -pad * 0.7, pad * 1.4, pad * 0.7),
                                 pad * 0.6, pad * 0.6)
         painter.setPen(PAPER)

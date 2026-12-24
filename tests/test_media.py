@@ -75,3 +75,37 @@ def test_export_matches_timeline(project, fmt, size):
     pcm = np.frombuffer(ffmpeg.run("-i", out, "-ac", 1, "-ar", 48000, "-f", "s16le", "-"), np.int16)
     assert np.abs(pcm[int(2.1 * 48000):int(2.9 * 48000)]).max() < 200
     assert np.abs(pcm[int(3.05 * 48000):int(3.2 * 48000)]).max() > 1000
+
+
+def tone(path, freq):
+    ffmpeg.run("-f", "lavfi", "-i", "color=green:s=320x180:r=30:d=2", "-f", "lavfi", "-i",
+               f"sine={freq}:r=48000:d=2", "-c:a", "flac", path)
+    return path
+
+
+def test_replacing_a_video_replaces_its_sound(project, tmp_path):
+    """Ajouter une vidéo, annuler, en ajouter une autre : on doit entendre la seconde."""
+    for freq in (600, 2000):
+        project.checkpoint()
+        project.add_source(tone(tmp_path / f"{freq}.mkv", freq))
+        tracks = audio.prepare(project)
+        if freq == 600:
+            project.undo()
+    out = audio.render(project, tracks, round(8.5 * audio.RATE), audio.RATE)[:, 0]
+    assert strength(out, 2000) > 0.03
+    assert strength(out, 600) < 0.001
+
+
+def test_preview_and_export_can_prepare_at_once(project):
+    from concurrent.futures import ThreadPoolExecutor
+    project.voice["enabled"] = True
+    with ThreadPoolExecutor(4) as pool:
+        for tracks in pool.map(lambda _: audio.prepare(project), range(4)):
+            assert len(tracks[(0, "mic")]) > 3.9 * audio.RATE
+
+
+def test_refuses_to_fill_the_disk(project, monkeypatch):
+    monkeypatch.setattr("shutil.disk_usage", lambda _p: (10**11, 10**11, 10**6))
+    with pytest.raises(OSError, match="place"):
+        audio.prepare(project)
+    assert not list(project.folder.glob("cache/*.raw"))

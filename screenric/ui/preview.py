@@ -18,7 +18,8 @@ class Player(QObject):
         super().__init__()
         self.project, self.tracks = project, {}
         self.position, self.playing = 0.0, False
-        self.videos, self.images = {}, {}
+        self.videos, self.images = {}, {}  # par chemin de source
+        self.shown = None
         self.sink = self.pipe = None
         self.timer = QTimer(self, interval=15, timerType=Qt.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -99,26 +100,26 @@ class Player(QObject):
         self.videos.clear()
 
     # ---- image ---------------------------------------------------------
-    def _video(self, index):
-        if index not in self.videos:
+    def _video(self, path):
+        if path not in self.videos:
             v = QMediaPlayer(self)
             v.screen_sink = QVideoSink(v)
             v.setVideoSink(v.screen_sink)
-            v.screen_sink.videoFrameChanged.connect(lambda f, i=index: self._frame(i, f))
-            v.setSource(QUrl.fromLocalFile(str(self.project.path(self.project.sources[index].path))))
+            v.screen_sink.videoFrameChanged.connect(lambda f, p=path: self._frame(p, f))
+            v.setSource(QUrl.fromLocalFile(str(self.project.path(path))))
             v.pause()
             v.mediaStatusChanged.connect(lambda s, v=v: self._loaded(v, s))
-            self.videos[index] = v
-        return self.videos[index]
+            self.videos[path] = v
+        return self.videos[path]
 
     def _loaded(self, video, status):
         # Une position demandée avant la fin du chargement est perdue : on la redemande.
         if status == QMediaPlayer.LoadedMedia:
             self._show(True)
 
-    def _frame(self, index, frame):
+    def _frame(self, path, frame):
         if frame.isValid():
-            self.images[index] = frame.toImage()
+            self.images[path] = frame.toImage()
             self.frame.emit()
 
     def current(self):
@@ -129,7 +130,7 @@ class Player(QObject):
         clip, local = self.current()
         active = None
         if clip and clip.kind == "video":
-            active = self._video(clip.source)
+            active = self._video(self.project.sources[clip.source].path)
             wanted = clip.start + local
             gap = abs(active.position() / 1000 - wanted)
             now = time.perf_counter()
@@ -141,7 +142,12 @@ class Player(QObject):
         for v in self.videos.values():
             if v is not active and v.playbackState() == QMediaPlayer.PlayingState:
                 v.pause()
-        self.frame.emit()
+        # Chaque image vidéo provoque déjà un dessin : ici, seulement si le contenu change.
+        visible = (id(clip), [i for i, t in enumerate(self.project.texts)
+                              if t.start <= self.position < t.start + t.duration])
+        if force or visible != self.shown:
+            self.shown = visible
+            self.frame.emit()
 
     corrected = 0.0
 
@@ -175,7 +181,6 @@ class Preview(QWidget):
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         player.frame.connect(self.update)
-        player.moved.connect(lambda _t: self.update())
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -192,7 +197,7 @@ class Preview(QWidget):
             return
         if clip.kind == "card":
             titles.draw(p, rect, clip)
-        elif image := self.player.images.get(clip.source):
+        elif image := self.player.images.get(project.sources[clip.source].path):
             k = min(rect.width() / image.width(), rect.height() / image.height())
             iw, ih = image.width() * k, image.height() * k
             p.drawImage(QRectF(rect.center().x() - iw / 2, rect.center().y() - ih / 2, iw, ih), image)

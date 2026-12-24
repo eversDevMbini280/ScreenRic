@@ -1,5 +1,6 @@
 import pytest
 
+from screenric import ffmpeg
 from screenric.project import Project, Text
 
 
@@ -42,3 +43,35 @@ def test_save_and_reopen(project):
     project.insert_card(0, "Salut")
     project.save()
     assert Project.open(project.folder).state() == project.state()
+
+
+def test_lengthening_a_clip_keeps_later_titles_in_place(project):
+    """Raccourcir puis rallonger un morceau doit ramener le titre suivant au même endroit."""
+    project.texts = [Text("sur le bleu", 5.0)]
+    project.trim(0, end=2.0)
+    assert project.texts[0].start == pytest.approx(3.0, abs=0.05)
+    project.trim(0, end=4.0)
+    assert project.texts[0].start == pytest.approx(5.0, abs=0.05)
+
+
+def test_title_follows_the_clip_it_is_on(project):
+    project.texts = [Text("sur le rouge", 1.0), Text("sur le bleu", 5.0)]
+    project.move_clip(0, 1)
+    starts = {t.text: round(t.start, 1) for t in project.texts}
+    assert starts == {"sur le rouge": 5.0, "sur le bleu": 1.0}
+
+
+def test_interrupted_recording_is_recovered(project, tmp_path):
+    """FR-003 : fichier coupé net, comme après une panne de courant."""
+    raw = project.path(project.sources[0].path)
+    folder = tmp_path / "panne"
+    (folder / "raw").mkdir(parents=True)
+    ffmpeg.run("-i", raw, "-map", "0", "-c", "copy", "-live", "1", folder / "entier.mkv")
+    data = (folder / "entier.mkv").read_bytes()
+    (folder / "raw" / "segment_001.mkv").write_bytes(data[:len(data) * 3 // 4])
+    (folder / "recording.json").write_text('{"tracks": ["mic", "system"]}')
+    p = Project.open(folder)
+    assert 2.0 < p.duration < 4.0
+    assert p.sources[0].tracks == ["mic", "system"]
+    # Le fichier retenu a de nouveau une durée et un index : l'aperçu peut s'y déplacer.
+    assert b"\x1c\x53\xbb\x6b" in p.path(p.sources[0].path).read_bytes()

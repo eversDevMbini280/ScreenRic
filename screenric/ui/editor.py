@@ -1,4 +1,5 @@
 """Page de montage."""
+import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
@@ -29,8 +30,9 @@ def label(text, role):
 
 def button(text, icon=None, role=None, tip="", clicked=None):
     b = QPushButton(text)
+    b.setFocusPolicy(Qt.TabFocus)  # un clic ne vole pas le clavier à la timeline
     if icon:
-        b.setIcon(theme.icon(icon, "#1A0B07" if role == "primary" else theme.TEXT))
+        b.setIcon(theme.icon(icon, theme.BG if role in ("primary", "record") else theme.TEXT))
         b.setIconSize(QSize(18, 18))
     if role:
         b.setProperty("role", role)
@@ -44,6 +46,11 @@ def button(text, icon=None, role=None, tip="", clicked=None):
 
 def folder_of(kind):
     return QStandardPaths.writableLocation(kind) or str(Path.home())
+
+
+class TimelineArea(QScrollArea):
+    def keyPressEvent(self, e):
+        e.ignore()  # les flèches déplacent la tête de lecture, pas la vue
 
 
 class Editor(QWidget):
@@ -82,13 +89,9 @@ class Editor(QWidget):
         self.timeline.selected.connect(self._selected)
         self.timeline.edited.connect(self.changed)
         self.timeline.zoomed.connect(self.zoom)
-        for keys, action in (("Space", self.player.toggle), ("S", self.split),
-                             ("Delete", self.delete), ("Backspace", self.delete),
-                             (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
-                             ("Left", lambda: self.step(-1 / 30)), ("Right", lambda: self.step(1 / 30)),
-                             ("Shift+Left", lambda: self.step(-1)), ("Shift+Right", lambda: self.step(1)),
-                             ("Home", lambda: self.player.seek(0))):
+        for keys, action in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo)):
             QShortcut(QKeySequence(keys), self, activated=action)
+        self.setFocusPolicy(Qt.StrongFocus)
 
         self._selected(None)
         self._sync_sliders()
@@ -99,11 +102,23 @@ class Editor(QWidget):
         QTimer.singleShot(0, self.fit)
         self.player.seek(0)
 
+    def keyPressEvent(self, e):
+        """Ne reçoit que les touches dont le contrôle actif n'a pas l'usage."""
+        step = 1 if e.modifiers() & Qt.ShiftModifier else 1 / 30
+        action = {Qt.Key_Space: self.player.toggle, Qt.Key_S: self.split,
+                  Qt.Key_Delete: self.delete, Qt.Key_Backspace: self.delete,
+                  Qt.Key_Left: lambda: self.step(-step), Qt.Key_Right: lambda: self.step(step),
+                  Qt.Key_Home: lambda: self.player.seek(0)}.get(e.key())
+        if action and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            action()
+        else:
+            super().keyPressEvent(e)
+
     # ---- construction --------------------------------------------------
     def _top(self):
         bar = QHBoxLayout()
         bar.addWidget(button("Mes vidéos", "back", "flat", clicked=self.closed.emit))
-        bar.addWidget(label(self.project.folder.name, "heading"))
+        bar.addWidget(label(self.project.folder.name[:16], "heading"))
         bar.addStretch()
         self.status = label("", "muted")
         self.status.setWordWrap(False)
@@ -138,7 +153,7 @@ class Editor(QWidget):
         row = QHBoxLayout()
         row.setSpacing(4)
         row.addWidget(Headers(), 0, Qt.AlignTop)
-        self.scroll = QScrollArea(widget=self.timeline, widgetResizable=False)
+        self.scroll = TimelineArea(widget=self.timeline, widgetResizable=False)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFixedHeight(self.timeline.height() + 12)
@@ -257,9 +272,14 @@ class Editor(QWidget):
 
     def shutdown(self):
         self.alive = False
+        if images := list(self.player.images.values()):  # vignette pour l'accueil
+            images[0].scaled(384, 216, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).save(
+                str(self.project.folder / "cover.jpg"))
         self.voice_timer.stop()
         self.player.close()
         self.save()
+        if shutil.disk_usage(self.project.folder).free < 10e9:
+            audio.clear_cache(self.project)
 
     def _moved(self, t):
         self.time.setText(f"{theme.clock(t, True)} / {theme.clock(self.project.duration)}")
@@ -375,7 +395,7 @@ class Editor(QWidget):
 
         def done(result):
             if self.alive:
-                self.timeline.thumbs[i] = result
+                self.timeline.thumbs[source.path] = result
                 self.timeline.update()
         run(lambda _t: thumbnails(path, source.duration), done, lambda _e: None)
 
@@ -415,12 +435,15 @@ class Editor(QWidget):
         self._travel(self.project.redo)
 
     def _travel(self, move):
-        voice, music = dict(self.project.voice), len(self.project.music)
+        def media():
+            return (dict(self.project.voice), [m.path for m in self.project.music],
+                    [s.path for s in self.project.sources])
+        before = media()
         if move():
             self.timeline.select(None)
             self._sync_sliders()
             self.changed()
-            if voice != self.project.voice or music != len(self.project.music):
+            if before != media():
                 self.prepare()
 
     def add_text(self):

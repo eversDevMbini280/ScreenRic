@@ -34,7 +34,7 @@ def probe(path):
     """Durée, dimensions et nombre de pistes audio d'un fichier."""
     p = subprocess.run([exe(), "-hide_banner", "-i", str(path)], capture_output=True, **FLAGS)
     text = p.stderr.decode(errors="replace")
-    info = {"duration": 0.0, "width": 0, "height": 0,
+    info = {"duration": 0.0, "complete": True, "width": 0, "height": 0,
             "audio": len(re.findall(r"Stream #0:\d+.*: Audio:", text))}
     if m := re.search(r"Duration: (\d+):(\d+):([\d.]+)", text):
         info["duration"] = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
@@ -42,6 +42,7 @@ def probe(path):
         info["width"], info["height"] = int(m[1]), int(m[2])
     if not info["duration"] and (info["width"] or info["audio"]):
         # Fichier interrompu : la durée n'est pas écrite dans l'en-tête, on la mesure.
+        info["complete"] = False
         p = subprocess.run(command("-i", path, "-map", "0", "-c", "copy", "-f", "null", "-"),
                            capture_output=True, **FLAGS)
         times = re.findall(r"time=(\d+):(\d+):([\d.]+)", p.stderr.decode(errors="replace"))

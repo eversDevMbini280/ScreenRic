@@ -5,7 +5,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QSettings, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QFile, QRect, QSettings, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
@@ -28,6 +29,17 @@ def free_space(path):
     while not path.exists():
         path = path.parent
     return shutil.disk_usage(path).free
+
+
+def spoken_date(name):
+    """« Aujourd'hui à 15h30 » plutôt que le nom technique du dossier."""
+    try:
+        when = datetime.strptime(name, "%Y-%m-%d %Hh%M %S")
+    except ValueError:
+        return name
+    days = (datetime.now().date() - when.date()).days
+    day = {0: "Aujourd'hui", 1: "Hier"}.get(days, when.strftime("%d/%m/%Y"))
+    return f"{day} à {when:%Hh%M}"
 
 
 class Home(QWidget):
@@ -72,7 +84,7 @@ class Home(QWidget):
             self.settings.value("quality", "balanced"))))
         box.addWidget(self.quality)
         box.addSpacing(18)
-        self.record = button("Enregistrer", "record", "primary", clicked=window.record)
+        self.record = button("Enregistrer", "record", "record", clicked=window.record)
         self.record.setMinimumHeight(48)
         box.addWidget(self.record)
         self.disk = label("", "muted")
@@ -92,6 +104,7 @@ class Home(QWidget):
         self.empty = label("Tes enregistrements apparaîtront ici, prêts à être montés.", "muted")
         right.addWidget(self.empty)
         self.list = QListWidget()
+        self.list.setIconSize(QSize(128, 72))
         self.list.itemActivated.connect(lambda _i: window.open_selected())
         self.list.itemSelectionChanged.connect(self._selection)
         right.addWidget(self.list, 1)
@@ -115,8 +128,13 @@ class Home(QWidget):
             except (OSError, ValueError, KeyError):
                 length = "à récupérer"
             weight = f"{size / 1000:.1f} Go" if size > 1000 else f"{size:.0f} Mo"
-            item = QListWidgetItem(f"{f.name}\n{length}  ·  {weight}".replace(".", ","))
+            item = QListWidgetItem(f"{spoken_date(f.name)}\n{length}, {weight.replace('.', ',')}")
             item.setData(Qt.UserRole, str(f))
+            cover = QPixmap(str(f / "cover.jpg"))
+            if cover.isNull():
+                cover = QPixmap(128, 72)
+                cover.fill(theme.RAISED)
+            item.setIcon(QIcon(cover.copy(cover.rect().intersected(QRect(0, 0, 384, 216)))))
             self.list.addItem(item)
         self.empty.setVisible(not folders)
         free = free_space(library())
@@ -272,6 +290,7 @@ class MainWindow(QMainWindow):
         self.editor.closed.connect(self.close_editor)
         self.stack.addWidget(self.editor)
         self.stack.setCurrentWidget(self.editor)
+        self.editor.setFocus()
 
     def close_editor(self):
         if self.editor:

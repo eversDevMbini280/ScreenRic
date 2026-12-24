@@ -94,11 +94,25 @@ class Project:
         meta = p.folder / "recording.json"
         tracks = json.loads(meta.read_text(encoding="utf-8"))["tracks"] if meta.exists() else []
         for f in sorted((p.folder / "raw").glob("segment_*.mkv")):
+            p._repair(f)
             p.add_source(f, tracks)
         if not p.clips:
             raise ValueError("Aucune image n'a été enregistrée.")
         p.save()
         return p
+
+    def _repair(self, path):
+        """Un enregistrement coupé net n'a ni durée ni index : on les reconstruit, sans réencoder."""
+        if ffmpeg.probe(path)["complete"]:
+            return
+        fixed = path.with_name("recovery.mkv")
+        try:
+            ffmpeg.run("-i", path, "-map", "0", "-c", "copy", fixed)
+            os.replace(fixed, path)
+        except ffmpeg.FFmpegError:
+            pass  # l'original reste en place, on tentera de le lire tel quel
+        finally:
+            fixed.unlink(missing_ok=True)
 
     def path(self, relative):
         """Chemin absolu : les fichiers du projet sont stockés en relatif."""
@@ -187,6 +201,11 @@ class Project:
             kept.append(t)
         self.texts = kept
 
+    def _delay_texts(self, start, amount):
+        for t in self.texts:
+            if t.start >= start - 1e-6:
+                t.start += amount
+
     def can_split(self, t):
         i, local = self.locate(t)
         return i >= 0 and MIN_CLIP <= local <= self.clips[i].duration - MIN_CLIP
@@ -211,15 +230,25 @@ class Project:
             new = min(max(0.0, start), c.end - MIN_CLIP)
             if new > c.start:
                 self._shift_texts(begin, begin + new - c.start)
+            else:
+                self._delay_texts(begin, c.start - new)
             c.start = new
         if end is not None:
             new = max(min(limit, end), c.start + MIN_CLIP)
             if new < c.end:
                 self._shift_texts(begin + new - c.start, begin + c.duration)
+            else:
+                self._delay_texts(begin + c.duration, new - c.end)
             c.end = new
 
     def move_clip(self, i, j):
+        """Les textes posés sur un morceau se déplacent avec lui."""
+        anchors = [(t, *self.locate(t.start)) for t in self.texts]
+        anchors = [(t, self.clips[k], local) for t, k, local in anchors]
         self.clips.insert(j, self.clips.pop(i))
+        for t, clip, local in anchors:
+            index = next(k for k, c in enumerate(self.clips) if c is clip)
+            t.start = self.clip_start(index) + local
 
     def insert_card(self, t, text, duration=2.5):
         """Insère un carton à l'instant t, en coupant le morceau si besoin."""
@@ -232,8 +261,6 @@ class Project:
         else:
             at = i + (local > self.clips[i].duration / 2)
         begin = self.clip_start(at)
-        for item in self.texts:
-            if item.start >= begin:
-                item.start += duration
+        self._delay_texts(begin, duration)
         self.clips.insert(at, Clip("card", 0, 0.0, duration, text))
         return at

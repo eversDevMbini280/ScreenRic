@@ -1,5 +1,6 @@
 """Exécute un travail long hors de l'interface."""
 import threading
+from contextlib import suppress
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
@@ -30,10 +31,8 @@ class Task(QObject):
             event = "done", self.work(self)
         except Exception as e:  # noqa: BLE001 - transmis à l'interface
             event = "failed", e
-        try:
+        with suppress(RuntimeError):  # l'application s'est fermée entre-temps
             self._event.emit(*event)
-        except RuntimeError:  # l'application s'est fermée entre-temps
-            pass
 
     @Slot(object, object)
     def _deliver(self, name, value):

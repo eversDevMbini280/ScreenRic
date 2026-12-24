@@ -51,7 +51,7 @@ def test_edit_play_and_undo(editor):
     QTest.qWait(2500)
     assert editor.player.position - position == pytest.approx(time.time() - start, abs=0.15)
     editor.player.pause()
-    wait(lambda: 0 in editor.player.images)
+    wait(lambda: editor.player.images)
     for _ in range(4):
         editor.undo()
     assert len(p.clips) == 2 and not p.texts
@@ -73,7 +73,7 @@ def test_drag_trims_clip(editor):
 
 def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     editor.voice_box.setChecked(True)
-    wait(lambda: any(tmp_path.glob("cache/s0_mic_*.raw")) and not editor.preparing)
+    wait(lambda: any(tmp_path.glob("cache/s_*_voice_*.raw")) and not editor.preparing)
     target = tmp_path / "final.mp4"
     monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName",
                         lambda *a: (str(target), ""))
@@ -81,3 +81,19 @@ def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     dialog.start()
     wait(lambda: dialog.task is None, 30)
     assert target.exists(), dialog.info.text()
+
+
+def test_keyboard_reaches_the_focused_control(editor):
+    """Espace coche la case qui a le focus ; ailleurs, il lance la lecture."""
+    editor.activateWindow()
+    editor.voice_box.setFocus()
+    QTest.keyClick(editor.voice_box, Qt.Key_Space)
+    assert editor.voice_box.isChecked() and not editor.player.playing
+    slider = editor.sliders[0][0]
+    before = slider.value()
+    slider.setFocus()
+    QTest.keyClick(slider, Qt.Key_Right)
+    assert slider.value() == before + 1
+    editor.timeline.setFocus()
+    QTest.keyClick(editor.timeline, Qt.Key_Space)
+    assert editor.player.playing

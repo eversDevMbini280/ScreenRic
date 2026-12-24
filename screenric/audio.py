@@ -5,13 +5,18 @@ Le même mixeur sert à l'aperçu et à l'export : ce qu'on entend est ce qu'on 
 import hashlib
 import json
 import os
+import shutil
+import threading
 import wave
+from contextlib import suppress
 
 import numpy as np
 
 from . import ffmpeg
 
 RATE = 48000
+MARGIN = 300_000_000  # octets à laisser libres quoi qu'il arrive
+_cache_lock = threading.Lock()  # l'aperçu et l'export partagent le même cache
 FADE = 240  # 5 ms, évite les « clics » aux coupes
 
 
@@ -48,9 +53,20 @@ def voice_filter(v, floor):
     return ",".join(chain)
 
 
-def _decode(path, stream, channels, target, extra=""):
+def _require_space(folder, seconds, channels):
+    size = seconds * RATE * 2 * channels
+    if shutil.disk_usage(folder)[2] < size + MARGIN:
+        raise OSError(f"Pas assez de place sur le disque : libère au moins {(size + MARGIN) / 1e9:.1f} Go.")
+
+
+def _key(path):
+    return hashlib.md5(path.encode()).hexdigest()[:10]
+
+
+def _decode(path, stream, channels, target, seconds, extra=""):
     if target.exists():
         return
+    _require_space(target.parent.parent, seconds, channels)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".tmp")
     # first_pts=0 : garde le silence initial si la piste démarre après l'image.
@@ -65,6 +81,20 @@ def _decode(path, stream, channels, target, extra=""):
 
 def prepare(project):
     """Décode ce qui manque et renvoie les pistes prêtes à mixer. Appel bloquant."""
+    with _cache_lock:
+        return _prepare(project)
+
+
+def clear_cache(project):
+    """Libère la place prise par les sons décodés ; ils seront refaits à la prochaine ouverture."""
+    if _cache_lock.acquire(blocking=False):
+        try:
+            shutil.rmtree(project.folder / "cache", ignore_errors=True)
+        finally:
+            _cache_lock.release()
+
+
+def _prepare(project):
     cache = project.folder / "cache"
     tracks, used = {}, set()
     voice = project.voice
@@ -72,29 +102,26 @@ def prepare(project):
     for i, source in enumerate(project.sources):
         for stream, name in enumerate(source.tracks):
             channels = 1 if name == "mic" else 2
-            target = cache / f"s{i}_{name}.raw"
-            _decode(project.path(source.path), stream, channels, target)
+            target = cache / f"s_{_key(source.path)}_{name}.raw"
+            _decode(project.path(source.path), stream, channels, target, source.duration)
             track = _open(target, channels)
             if name == "mic" and voice["enabled"] and len(track):
-                target = cache / f"s{i}_mic_{tag}.raw"
+                target = cache / f"s_{_key(source.path)}_voice_{tag}.raw"
                 if not target.exists():
                     _decode(project.path(source.path), stream, channels, target,
-                            voice_filter(voice, noise_floor(track)))
+                            source.duration, voice_filter(voice, noise_floor(track)))
                 track = _open(target, channels)
                 used.add(target.name)
             tracks[(i, name)] = track
     for m in project.music:
-        key = hashlib.md5(m.path.encode()).hexdigest()[:10]
-        target = cache / f"m_{key}.raw"
-        _decode(project.path(m.path), 0, 2, target)
+        target = cache / f"m_{_key(m.path)}.raw"
+        _decode(project.path(m.path), 0, 2, target, m.length)
         tracks[("music", m.path)] = _open(target, 2)
     # Les anciens essais de réglage de voix prendraient vite beaucoup de place.
-    for old in cache.glob("s*_mic_*.raw"):
+    for old in cache.glob("s_*_voice_*.raw"):
         if old.name not in used:
-            try:
+            with suppress(OSError):  # encore ouvert par l'aperçu sous Windows
                 old.unlink()
-            except OSError:  # encore ouvert par l'aperçu sous Windows
-                pass
     return tracks
 
 
@@ -169,6 +196,7 @@ def to_pcm(samples):
 
 def write_wav(project, tracks, path):
     total = round(project.duration * RATE)
+    _require_space(project.folder, project.duration, 2)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)

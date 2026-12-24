@@ -66,6 +66,7 @@ class Timeline(QWidget):
         self.selection, self.drag, self.drop = None, None, None
         self.thumbs, self.waves = {}, {}
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setFixedHeight(HEIGHT)
         self.relayout()
 
@@ -252,7 +253,7 @@ class Timeline(QWidget):
             self._label(p, r, c.text, theme.TEXT)
             return
         self._block(p, r, theme.VIDEO)
-        step, images = self.thumbs.get(c.source, (0, []))
+        step, images = self.thumbs.get(self.project.sources[c.source].path, (0, []))
         if images:
             p.save()
             p.setClipRect(r.adjusted(1, 2, -1, -2).intersected(view))
@@ -283,7 +284,7 @@ class Timeline(QWidget):
         starts, ends = at(xs), at(xs + 2)
         middle, half = r.center().y(), r.height() / 2 - 3
         gain = (volume / 100) ** 2
-        for x, s, e in zip(xs, starts, ends):
+        for x, s, e in zip(xs, starts, ends, strict=True):
             if s < len(wave):
                 level = min(1.0, float(wave[s:max(e, s + 1)].max()) * gain) ** 0.6
                 h = max(0.5, level * half)
