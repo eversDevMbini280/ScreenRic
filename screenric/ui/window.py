@@ -8,12 +8,12 @@ from .glass import Backdrop
 
 MAKER = "Mokuno Informatics"
 RADIUS = 14
-HEAD, CARD = 42, 28  # hauteur de la barre, arrondi de la carte posée dessous
+HEAD, CARD = 42, 10  # hauteur de la barre, arrondi de la carte posée dessous
 
 
 class WindowButton(QAbstractButton):
     """Pastille de couleur. `kind` : minimize, maximize ou close."""
-    COLORS = {"minimize": "#FFA62B", "maximize": "#2FCB55", "close": "#F5332C"}
+    COLORS = {"minimize": "#F28A14", "maximize": "#1FA846", "close": "#F5332C"}
 
     def __init__(self, kind, tip, action):
         super().__init__(toolTip=tip, accessibleName=tip)
@@ -38,12 +38,12 @@ class WindowButton(QAbstractButton):
             p.setBrush(halo)
             p.drawEllipse(QPointF(0, 0), 13, 13)
         shine = QLinearGradient(0, -9, 0, 9)
-        shine.setColorAt(0, color.lighter(118))
+        shine.setColorAt(0, color.lighter(108))
         shine.setColorAt(1, color)
         p.setPen(QPen(QColor(255, 255, 255, 90), 1))
         p.setBrush(shine)
         p.drawEllipse(QPointF(0, 0), 9, 9)
-        p.setPen(QPen(QColor(30, 12, 30, 215), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor("white"), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         if self.kind == "minimize":
             p.drawLine(QPointF(-3.6, 0), QPointF(3.6, 0))
