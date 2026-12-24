@@ -106,5 +106,6 @@ Le [guide de contribution](CONTRIBUTING.md) explique comment démarrer.
 [Qt pour Python](https://doc.qt.io/qtforpython/), [FFmpeg](https://ffmpeg.org/),
 [GStreamer](https://gstreamer.freedesktop.org/) et [PipeWire](https://pipewire.org/).
 
-Développé par **MUPUNU InformatiX**. Licence [MIT](LICENSE) : tu peux tout modifier, en gardant la
+Développé par **MUPUNU InformatiX**, avec l'aide de [Claude](https://claude.com/claude-code), l'assistant IA
+d'Anthropic. Licence [MIT](LICENSE) : tu peux tout modifier, en gardant la
 mention de copyright.

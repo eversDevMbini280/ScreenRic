@@ -165,5 +165,6 @@ restyle it and publish your version. A star helps other people find the project.
 
 ## Credits
 
-Developed by **MUPUNU InformatiX**. The code is under the [MIT licence](LICENSE). The bundled fonts keep
+Developed by **MUPUNU InformatiX**, with help from [Claude](https://claude.com/claude-code), Anthropic's AI
+assistant. The code is under the [MIT licence](LICENSE). The bundled fonts keep
 their own free licences, stored next to them in [screenric/fonts](screenric/fonts).
