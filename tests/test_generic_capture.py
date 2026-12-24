@@ -74,9 +74,12 @@ def test_a_late_sound_stays_in_time_with_the_picture(tmp_path, monkeypatch):
     rec = generic.GenericRecorder(Options(system=False), tmp_path)
     monkeypatch.setattr(rec, "_input", lambda: ["-re", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30"])
 
+    delay = []
+
     def late(self):  # un micro qui met une demi-seconde à s'ouvrir, puis donne un son fort
         time.sleep(0.5)
         self.began = time.monotonic()
+        delay.append(self.began - rec.began)
         ffmpeg.run("-f", "lavfi", "-i", "sine=r=48000:d=1", "-ac", 1, self.path)
     monkeypatch.setattr(generic.AudioThread, "run", late)
     ended = []
@@ -87,7 +90,7 @@ def test_a_late_sound_stays_in_time_with_the_picture(tmp_path, monkeypatch):
     sound = np.frombuffer(ffmpeg.run("-i", next(rec.raw.glob("segment_*.mkv")), "-map", "0:a", "-ar", 48000, "-f", "s16le", "-"),
                           np.int16)
     first = np.argmax(np.abs(sound) > 500) / 48000
-    assert 0.45 < first < 1.0
+    assert delay[0] > 0.45 and abs(first - delay[0]) < 0.1  # quelle que soit la lenteur de la machine
 
 
 def test_a_refused_screen_is_reported(tmp_path, monkeypatch):
