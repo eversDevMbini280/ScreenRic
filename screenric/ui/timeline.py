@@ -11,6 +11,7 @@ RULER = 24
 ROWS = [("text", "Texte", 28, theme.TITLE), ("clip", "Vidéo", 58, theme.VIDEO),
         ("mic", "Micro", 36, theme.MIC), ("system", "Son du PC", 36, theme.SYSTEM),
         ("music", "Musique", 30, theme.MUSIC)]
+SOUNDS = ("music", "mic", "system")
 GAP, EDGE, LEAD = 4, 7, 12
 PEAKS = 50  # mesures par seconde
 
@@ -126,8 +127,40 @@ class Timeline(QWidget):
         """Petit bouton « … » du bloc sélectionné : ouvre son menu au clic gauche."""
         for kind, i, r in self.items():
             if self.selection == (kind, i) and r.width() > 44:
-                return QRectF(r.right() - 30, r.top() + 4, 22, 14)
+                shift = 48 if kind in SOUNDS else 30  # laisse la place au rond du fondu
+                return QRectF(r.right() - shift, r.top() + 4, 22, 14)
         return None
+
+    def sound(self):
+        """(rectangle, son, réglages) du son sélectionné. `son` a les fondus et le volume entendus."""
+        kind, i = self.selection or (None, 0)
+        if kind not in SOUNDS or kind != "music" and not self.project.hears(i, kind):
+            return None
+        for k, n, r in self.items():
+            if (k, n) == (kind, i):
+                m = self.project.music[i] if kind == "music" else self.project.loose_sound(i, kind)
+                store = m if kind == "music" else self.project.clips[i].sound(kind)
+                return r, m, store
+        return None
+
+    def handles(self):
+        """Poignées du son sélectionné : un rond par fondu."""
+        found = self.sound()
+        if not found or found[0].width() < 60:
+            return {}
+        r, m, _ = found
+        side = lambda x: max(r.left() + 9, min(x, r.right() - 9))
+        return {"fade_in": QPointF(side(r.left() + m.fade_in * self.scale), r.top() + 7),
+                "fade_out": QPointF(side(r.right() - m.fade_out * self.scale), r.top() + 7)}
+
+    def volume_y(self, r, volume):
+        return r.bottom() - 3 - (r.height() - 6) * min(200, volume) / 200
+
+    def snap(self, t):
+        """Aimante un instant au temps de musique le plus proche, s'il est à portée."""
+        beats = [b for i, m in enumerate(self.project.music) if m.beats for b in self.project.beat_times(i)]
+        near = min(beats, key=lambda b: abs(b - t), default=None)
+        return near if near is not None and abs(near - t) * self.scale < 9 else t
 
     def hit(self, pos):
         for i, c in self.cuts():
@@ -149,6 +182,11 @@ class Timeline(QWidget):
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
+        for field, at in self.handles().items():
+            if (e.position() - at).manhattanLength() < 9:
+                self.drag = {"hit": ("sound", 0, field), "x": e.position().x(), "y": e.position().y(),
+                             "state": self.project.state(), "active": False}
+                return
         if (dots := self.dots()) and dots.adjusted(-4, -4, 4, 4).contains(e.position()):
             self.menu.emit(e.globalPosition().toPoint())
             return
@@ -161,10 +199,12 @@ class Timeline(QWidget):
                          "state": self.project.state(), "active": False, "cut": i}
             return
         if hit:
+            again = self.selection == hit[:2]
+            line = again and (found := self.sound()) and \
+                abs(e.position().y() - self.volume_y(found[0], found[1].volume)) < 5
             self.select(hit[:2])
-            if hit[2] != "sound":
-                self.drag = {"hit": hit, "x": e.position().x(), "state": self.project.state(),
-                             "active": False}
+            self.drag = {"hit": hit, "x": e.position().x(), "y": e.position().y(),
+                         "state": self.project.state(), "active": False, "line": line}
         else:
             self.select(None)
             self.drag = {"hit": None}
@@ -174,7 +214,14 @@ class Timeline(QWidget):
     def mouseMoveEvent(self, e):
         x = e.position().x()
         if not self.drag:
+            if any((e.position() - at).manhattanLength() < 9 for at in self.handles().values()):
+                self.setCursor(Qt.PointingHandCursor)
+                return
             hit = self.hit(e.position())
+            if (found := self.sound()) and hit and hit[:2] == self.selection and hit[2] in ("body", "sound") \
+                    and abs(e.position().y() - self.volume_y(found[0], found[1].volume)) < 5:
+                self.setCursor(Qt.SizeVerCursor)
+                return
             self.setCursor({"left": Qt.SizeHorCursor, "right": Qt.SizeHorCursor,
                             "button": Qt.PointingHandCursor}.get(hit and hit[2], Qt.ArrowCursor))
             return
@@ -182,19 +229,33 @@ class Timeline(QWidget):
             self.seeked.emit(self.time(x))
             return
         if not self.drag["active"]:
-            if abs(x - self.drag["x"]) < 5:
+            across, up = abs(x - self.drag["x"]), abs(e.position().y() - self.drag.get("y", 0))
+            if self.drag.get("line") and max(across, up) >= 3 and up >= across:
+                self.drag["hit"] = ("sound", 0, "volume")  # la ligne de volume se tire de haut en bas
+            elif self.drag["hit"][2] == "sound" or across < (3 if self.drag["hit"][0] == "sound" else 5):
                 return
             self.drag["active"] = True
             self.project.checkpoint()
         kind, i, zone = self.drag["hit"]
         delta = (x - self.drag["x"]) / self.scale
         self.project.restore(self.drag["state"])  # on repart toujours de l'état initial
-        if kind == "clip":
+        if kind == "sound":
+            r, m, store = self.sound()
+            if zone == "volume":
+                v = round((r.bottom() - 3 - e.position().y()) / (r.height() - 6) * 200)
+                store.volume = 100 if abs(v - 100) < 8 else max(0, min(200, v))
+            else:
+                other = m.fade_out if zone == "fade_in" else m.fade_in
+                length = (x - r.left() if zone == "fade_in" else r.right() - x) / self.scale
+                length = 0.0 if length * self.scale < 12 else length
+                setattr(store, zone, round(max(0.0, min(length, 10.0, m.duration - other)), 1))
+        elif kind == "clip":
             c = self.project.clips[i]
             if zone == "left":
                 self.project.trim(i, start=c.start + delta)
             elif zone == "right":
-                self.project.trim(i, end=c.end + delta)
+                begin = self.project.clip_start(i)
+                self.project.trim(i, end=c.start + self.snap(begin + c.duration + delta) - begin)
             else:
                 self.setCursor(Qt.ClosedHandCursor)
                 self.drop, begin = len(self.project.clips), 0.0
@@ -217,7 +278,8 @@ class Timeline(QWidget):
                     t.offset += t.start - old
                 t.duration = end - t.start
             else:
-                t.start = max(0.0, min(t.start + delta, max(0.0, total - min(t.duration, 0.3))))
+                target = self.snap(t.start + delta) if kind == "text" else t.start + delta
+                t.start = max(0.0, min(target, max(0.0, total - min(t.duration, 0.3))))
         self.relayout()
 
     def mouseReleaseEvent(self, _e):
@@ -229,6 +291,8 @@ class Timeline(QWidget):
                 self.select(("cut", drag["cut"]))
             return
         kind, i, zone = drag["hit"]
+        if kind == "sound":
+            self.select(self.selection)  # le panneau montre la nouvelle valeur
         if kind == "clip" and zone == "body" and drop is not None:
             target = drop - (drop > i)
             if target != i:
@@ -271,6 +335,20 @@ class Timeline(QWidget):
             p.setBrush(QColor(theme.DEEP if active else theme.SOLID))
             p.drawEllipse(c, 10, 10)
             theme.icon("join" if active else "plus").paint(p, int(c.x()) - 6, int(c.y()) - 6, 13, 13)
+        if found := self.sound():
+            r, m, _ = found
+            y = self.volume_y(r, m.volume)
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1))
+            p.drawLine(QPointF(r.left() + 2, y), QPointF(r.right() - 2, y))
+            handles = self.handles()
+            for at, corner in ((handles.get("fade_in"), r.bottomLeft()), (handles.get("fade_out"), r.bottomRight())):
+                if at:
+                    p.setPen(QPen(QColor(255, 255, 255, 110), 1))
+                    if abs(at.x() - corner.x()) > 10:
+                        p.drawLine(corner, at)
+                    p.setPen(QPen(QColor(theme.BG), 1))
+                    p.setBrush(QColor(theme.TEXT))
+                    p.drawEllipse(at, 4.5, 4.5)
         if dots := self.dots():
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(theme.SOLID))
@@ -376,3 +454,12 @@ class Timeline(QWidget):
         if (wave := self.waves.get(key)) is not None:
             color = {"mic": theme.MIC, "system": theme.SYSTEM}.get(m.track, theme.MUSIC)
             self._wave(p, r, view, wave, m.offset, color, self.project.mix[m.track], m)
+        if m.beats:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 200))
+            last = -10.0
+            for b in self.project.beat_times(i):
+                x = self.x(b)
+                if view.left() - 4 < x < view.right() + 4 and x - last >= 5:  # de loin, on en saute
+                    p.drawEllipse(QPointF(x, r.bottom() - 4), 1.6, 1.6)
+                    last = x

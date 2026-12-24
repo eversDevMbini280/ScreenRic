@@ -5,12 +5,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QSize, QStandardPaths, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import audio
+from .. import audio, beats, transitions
 from ..export import FORMATS, Cancelled, export
+from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
@@ -21,7 +22,8 @@ from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
 
 AUDIO_FILES = "Sons (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;Tous les fichiers (*)"
-VIDEO_FILES = "Vidéos (*.mp4 *.mkv *.webm *.mov *.avi);;Tous les fichiers (*)"
+PHOTOS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+VIDEO_FILES = "Vidéos et photos (*.mp4 *.mkv *.webm *.mov *.avi *.png *.jpg *.jpeg *.webp *.bmp);;Tous les fichiers (*)"
 
 
 def button(text, icon=None, role=None, tip="", clicked=None):
@@ -51,7 +53,7 @@ class TimelineArea(QScrollArea):
 
 class Editor(Backdrop):
     closed = Signal()
-    PANEL, PANEL_WIDE = 280, 440
+    PANEL, PANEL_WIDE = 280, TextPage.WIDTH
     calm = True  # un fond discret, pour ne pas fausser les couleurs de la vidéo
 
     def __init__(self, project):
@@ -149,7 +151,7 @@ class Editor(Backdrop):
                 ("Texte", "text", "Ajouter un texte sur l'image", self.add_text),
                 ("Carton", "card", "Insérer un écran de texte entre deux passages", self.add_card),
                 ("Son", "music", "Ajouter une musique ou un son", self.add_music),
-                ("Vidéo", "video", "Ajouter une vidéo à la fin", self.add_video)):
+                ("Vidéo", "video", "Ajouter des vidéos ou des photos à la fin", self.add_video)):
             bar.addWidget(button(text, icon, "flat", tip, action))
         bar.addStretch()
         bar.addWidget(button("", "minus", "flat", "Dézoomer", lambda: self.zoom(0.8)))
@@ -239,10 +241,9 @@ class Editor(Backdrop):
         self.unfold.valueChanged.connect(panel.setFixedWidth)
         return panel
 
-    def _resize_panel(self, wide):
+    def _resize_panel(self, width):
         """Les options se déploient et poussent la vidéo sur le côté."""
-        width = self.PANEL_WIDE if wide else self.PANEL
-        if self.unfold.endValue() == width or (self.unfold.endValue() is None and not wide):
+        if (self.unfold.endValue() or self.PANEL) == width:
             return
         self.unfold.stop()
         self.unfold.setStartValue(self.panel.width())
@@ -325,7 +326,7 @@ class Editor(Backdrop):
                 name = "text"
             self.pages[name].load(item)
         self.stack.setCurrentWidget(self.pages[name] if name else self.stack.widget(0))
-        self._resize_panel(name in ("text", "cut"))
+        self._resize_panel(self.pages[name].WIDTH if name else self.PANEL)
         self.preview.update()
 
     last_edit = None
@@ -490,13 +491,82 @@ class Editor(Backdrop):
         self.timeline.select(("music", len(self.project.music) - 1))
         self.changed()
 
-    def transition_everywhere(self):
-        model = self.current()
+    def transition_everywhere(self, mix=False):
+        """La même transition partout, ou une différente à chaque coupe."""
+        model, names = self.current(), [n for n in transitions.NAMES if n]
         self.project.checkpoint()
-        for c in self.project.clips[1:]:
-            c.transition, c.transition_time = model.transition, model.transition_time
+        for i, c in enumerate(self.project.clips[1:]):
+            c.transition = names[int(transitions.chance(i, len(self.project.clips)) * len(names))] \
+                if mix else model.transition
+            c.transition_time = model.transition_time
+        self.pages["cut"].load(model)
         self.changed()
-        self.say("Transition mise à toutes les coupes.", 4)
+        self.say("Transitions mises à toutes les coupes.", 4)
+
+    # ---- rythme --------------------------------------------------------
+    def _with_beats(self, then):
+        """Appelle then(son, index) une fois les temps de la musique choisie connus."""
+        kind, i = self.timeline.selection or (None, 0)
+        if kind != "music":
+            return
+        m = self.project.music[i]
+        if m.beats:
+            then(m, i)
+            return
+        track = self.player.tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
+        if track is None:
+            self.say("Le son se prépare encore, réessaie dans un instant.", 4)
+            return
+        self.say("J'écoute le rythme…")
+
+        def done(found):
+            if not self.alive or self.timeline.selection != (kind, i) or self.current() is not m:
+                self.say("")
+                return
+            if len(found) < 4:
+                self.say("Pas de rythme net dans ce son. Tu peux poser tes repères toi-même.", 6)
+                return
+            self.say("")
+            for other in self.project.music:  # les autres morceaux du même fichier en profitent
+                if (other.path, other.track) == (m.path, m.track):
+                    other.beats = found
+            then(m, i)
+        run(lambda _t: beats.find(track, audio.RATE), done,
+            lambda e: self.alive and self.say(f"Rythme introuvable : {str(e)[:80]}", 6))
+
+    def _on_beats(self, change, told, nothing):
+        def then(_m, i):
+            before = self.project.state()
+            count = change(self.project.beat_times(i, self.pages["sound"].step()))
+            if count:
+                self._keep(before)
+            self.timeline.select(("music", i))
+            self.changed()
+            self.say(told.format(count) if count else nothing, 6)
+        self._with_beats(then)
+
+    def sync_cuts(self):
+        self._on_beats(lambda b: self.project.sync_cuts(b), "Coupes calées sur le rythme : {}.",
+                       "Aucune coupe sous cette musique. Essaie « Couper la vidéo en rythme ».")
+
+    def cut_on_beats(self):
+        self._on_beats(lambda b: self.project.cut_on(b), "Coupes ajoutées en rythme : {}.",
+                       "Aucune image à couper sous cette musique.")
+
+    def toggle_beat(self):
+        kind, i = self.timeline.selection or (None, 0)
+        if kind != "music":
+            return
+        m = self.project.music[i]
+        at = self.player.position - m.start + m.offset
+        if not m.offset <= at <= m.offset + m.duration:
+            self.say("Place la tête de lecture sur la musique.", 4)
+            return
+        self.project.checkpoint()
+        near = [b for b in m.beats if abs(b - at) < 0.08]
+        m.beats = [b for b in m.beats if b not in near] if near else sorted([*m.beats, round(at, 3)])
+        self.timeline.select((kind, i))
+        self.changed()
 
     clipboard = None  # (sorte, copie), commun à tous les projets ouverts
 
@@ -616,20 +686,32 @@ class Editor(Backdrop):
                 self.player.position, max(0.0, self.project.duration - 1))))
 
     def add_video(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Ajouter une vidéo",
-                                              folder_of(QStandardPaths.MoviesLocation), VIDEO_FILES)
-        if path:
-            def add():
-                if not self.project.add_source(path):
-                    raise ValueError("Ce fichier ne contient pas de vidéo lisible.")
-                self._thumbnails(len(self.project.sources) - 1)
-            self._import(add)
+        paths, _ = QFileDialog.getOpenFileNames(self, "Ajouter des vidéos ou des photos",
+                                                folder_of(QStandardPaths.MoviesLocation), VIDEO_FILES)
+        photos = [p for p in paths if Path(p).suffix.lower() in PHOTOS]
+        first = len(self.project.sources)
+
+        def add():
+            for path in paths:
+                if path in photos:
+                    self.project.add_photo(path)
+                elif not self.project.add_source(path):
+                    raise ValueError(f"{Path(path).name} ne contient pas de vidéo lisible.")
+            for i in range(first, len(self.project.sources)):
+                self._thumbnails(i)
+        if paths:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                self._import(add)
+            finally:
+                QApplication.restoreOverrideCursor()
 
     def _import(self, add):
         state = self.project.state()
         try:
             add()
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, FFmpegError) as e:
+            self.project.restore(state)
             tell(self, "Ajout impossible", str(e))
             return
         new = self.project.state()

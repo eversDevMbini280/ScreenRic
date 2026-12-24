@@ -21,9 +21,11 @@ the music down without touching your voice, or clean up your mic without damagin
 - **Stay in control** with a small floating bar: pause, resume, stop.
 - **Edit**: split, delete, trim, reorder, undo. Original files are never modified.
 - **Improve your voice** in one click: less background noise, more clarity, even volume.
-- **Dress it up**: animated titles, 19 free fonts (plus your own), outlines, labels, title cards.
-- **Connect clips**: 11 transitions, previewed exactly as they are exported.
-- **Shape the sound**: music, fade in and out, audio that can be detached from the picture.
+- **Dress it up**: animated titles (24 animations), 18 ready-made styles, 110 free fonts
+  (plus your own), outlines, labels, title cards, photos.
+- **Connect clips**: 66 transitions, previewed exactly as they are exported.
+- **Shape the sound**: music, volume and fades dragged on the timeline, microphone and PC sound edited separately.
+- **Follow the beat**: finds the beats of your music and lines your cuts up with them.
 - **Export** to MP4: original size, Full HD or vertical 9:16.
 
 The interface is currently in French. Translating it is a great first contribution.

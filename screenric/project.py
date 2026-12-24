@@ -98,8 +98,9 @@ class Music:
     track: str = "music"  # "mic" ou "system" pour un son séparé
     source: int = -1
     volume: int = 100
-    fade_in: float = 1.0
-    fade_out: float = 1.0
+    fade_in: float = 0.0  # aucun fondu tant qu'on ne le demande pas
+    fade_out: float = 0.0
+    beats: list = field(default_factory=list)  # temps de la musique, en secondes dans le fichier
 
 
 DEFAULT_MIX = {"mic": 100, "system": 80, "music": 35}
@@ -193,6 +194,18 @@ class Project:
             raise ValueError("Ce fichier ne contient pas de son lisible.")
         room = max(1.0, self.duration - at)
         self.music.append(Music(self._store(path), at, info["duration"], min(room, info["duration"])))
+
+    def add_photo(self, path, seconds=3.0):
+        """Une photo devient une courte vidéo fixe : tout le reste fonctionne alors sans rien changer."""
+        folder = self.folder / "photos"
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{len(list(folder.iterdir())) + 1:03}.mp4"
+        ffmpeg.run("-loop", 1, "-framerate", 5, "-t", 30, "-i", path, "-vf",
+                   "scale=1920:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                   "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", 18, "-g", 5, target)
+        if self.add_source(target):
+            self.clips[-1].end = seconds
+        return target
 
     # ---- annulation ----------------------------------------------------
     def checkpoint(self):
@@ -367,6 +380,37 @@ class Project:
             replace(m, duration=local, fade_out=0.0),
             replace(m, start=t, offset=m.offset + local, duration=m.duration - local, fade_in=0.0)]
         return True
+
+    # ---- rythme --------------------------------------------------------
+    def beat_times(self, i, every=1):
+        """Instants de la timeline où tombe un temps du son i (ou un temps sur `every`)."""
+        m = self.music[i]
+        return [m.start + b - m.offset for b in sorted(m.beats)[::every]
+                if m.offset <= b <= m.offset + m.duration]
+
+    def sync_cuts(self, beats):
+        """Allonge ou raccourcit les morceaux pour que chaque coupe tombe sur un temps."""
+        moved = 0
+        if len(beats) < 2:
+            return moved
+        reach = max(1.0, beats[1] - beats[0])  # au-delà, la musique ne couvre plus cette coupe
+        for i, c in enumerate(self.clips[:-1]):
+            begin = self.clip_start(i)
+            limit = self.sources[c.source].duration if c.kind == "video" else 60.0
+            options = [b for b in beats if b - begin >= 0.2 and c.start + b - begin <= limit + 1e-6]
+            if options:
+                best = min(options, key=lambda b: abs(b - begin - c.duration))
+                if abs(best - begin - c.duration) <= reach:
+                    self.trim(i, end=c.start + best - begin)
+                    moved += 1
+        return moved
+
+    def cut_on(self, beats):
+        """Coupe la vidéo à chacun de ces instants."""
+        cuts = [b for b in beats if self.can_split(b)]
+        for b in cuts:
+            self.split(b)
+        return len(cuts)
 
     # ---- copier, coller ------------------------------------------------
     def items(self, kind):

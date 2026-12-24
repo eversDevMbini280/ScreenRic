@@ -55,6 +55,11 @@ QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
 QPushButton[role="segment"]:focus {{ border-color: {REC}; }}
 QPushButton[role="segment"]:disabled {{ color: {DIM}; }}
 QPushButton[role="segment"]:checked:disabled {{ background: {RAISED}; color: {MUTED}; }}
+QPushButton[role="rail"] {{ background: transparent; border-color: transparent; color: {MUTED};
+  padding: 6px 8px; font-size: 12px; text-align: left; border-radius: 8px; }}
+QPushButton[role="rail"]:hover {{ background: {RAISED}; color: {TEXT}; }}
+QPushButton[role="rail"]:checked {{ background: {TEXT}; color: {BG}; }}
+QPushButton[role="rail"]:focus {{ border-color: {REC}; }}
 QListWidget#fonts {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 10px; }}
 QListWidget#fonts::item {{ border-radius: 8px; margin: 2px; }}
 QListWidget#fonts::item:hover {{ background: {RAISED}; }}
@@ -126,8 +131,27 @@ SHAPES = {
     "twice": '<rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/>',
     "join": '<path d="M4 6l7 6-7 6zM20 6l-7 6 7 6z"/>',
     "expand": '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+    "style": '<path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/>',
+    "font": '<path d="M4 19L10 5l6 14M6.2 14h7.6M20 19v-7M20 12a3 3 0 100 6"/>',
+    "drop": '<path d="M12 4c4 5 6 7.5 6 10a6 6 0 01-12 0c0-2.5 2-5 6-10z"/>',
+    "tag": '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M8 12h8"/>',
+    "enter": '<path d="M4 12h11M11 8l4 4-4 4M20 5v14"/>',
+    "leave": '<path d="M9 12h11M16 8l4 4-4 4M4 5v14"/>',
+    "fade": '<path d="M3 18L10 7h4l7 11z"/>',
+    "beat": '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
+    "slide": '<rect x="3" y="6" width="8" height="12" rx="1.5"/><path d="M14 12h7M18 9l3 3-3 3"/>',
+    "wipe": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M14 5L9 19"/>',
+    "shape": '<path d="M12 19C2 12 6 5 12 9c6-4 10 3 0 10z"/>',
+    "camera": '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20M11 8.5v5M8.5 11h5"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
 }
+
+
+def rail_icon(name):
+    """Blanche au repos, sombre sur le bouton choisi."""
+    result = icon(name)
+    result.addPixmap(icon(name, BG).pixmap(40, 40), QIcon.Normal, QIcon.On)
+    return result
 
 
 def icon(name, color=TEXT, size=20):

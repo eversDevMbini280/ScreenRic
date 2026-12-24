@@ -198,6 +198,9 @@ def test_text_options_unfold_and_change_the_text(editor):
     editor.add_text()
     wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
     page, text = editor.pages["text"], editor.project.texts[0]
+    page.rail.buttons[2].click()
+    page.search.setText("paci")
+    assert page.fonts.count() == 1
     page.fonts.set("Pacifico")
     page.fields["box_border"][0].set(10)
     page.fields["color"][0].choose("#FFD43B")
@@ -394,3 +397,113 @@ def test_mic_and_pc_sound_are_edited_separately(editor):
     editor.split()
     assert [m.track for m in p.music] == ["mic", "mic"] and len(p.clips) == 2
     assert p.hears(0, "system") and not p.hears(0, "mic")
+
+
+def test_side_menu_changes_the_card(editor):
+    editor.add_text()
+    page = editor.pages["text"]
+    cards = []
+    for b in page.rail.buttons:
+        b.click()
+        cards.append(page.stack.currentIndex())
+    assert cards == list(range(7)) and page.time.isVisible()
+    page.rail.buttons[1].click()
+    page.styles.choices["Bandeau"].click()
+    text = editor.project.texts[0]
+    assert (text.font, text.box_color) == ("Archivo Black", "#E3171B")
+    assert page.fields["box_radius"][0].slider.value() == 0
+    editor.undo()
+    assert editor.project.texts[0].font == ""
+
+
+def test_transition_menu_shows_one_family_at_a_time(editor):
+    editor.timeline.select(("cut", 1))
+    page = editor.pages["cut"]
+    page.rail.buttons[4].click()
+    assert page.gallery.choices["cube"].isVisible() and not page.gallery.choices["heart"].isVisible()
+    page.gallery.choices["cube"].click()
+    assert editor.project.clips[1].transition == "cube"
+    editor.player.pause()
+
+
+def drag(t, a, b):
+    QTest.mousePress(t, Qt.LeftButton, pos=a)
+    for k in (1, 2, 3):
+        QTest.mouseMove(t, a + (b - a) * k / 3)
+        QTest.qWait(5)
+    QTest.mouseRelease(t, Qt.LeftButton, pos=b)
+
+
+def test_fades_and_volume_are_pulled_by_hand(editor):
+    t, clip = editor.timeline, editor.project.clips[0]
+    assert (clip.sound("mic").fade_in, clip.sound("mic").fade_out) == (0, 0)
+    t.select(("mic", 0))
+    a = t.handles()["fade_in"].toPoint()
+    drag(t, a, QPoint(round(t.x(1.5)), a.y()))
+    assert editor.project.clips[0].sound("mic").fade_in == pytest.approx(1.5, abs=0.1)
+    assert editor.pages["sound"].fields["fade_in"][0].slider.value() == pytest.approx(15, abs=1)
+    a = t.handles()["fade_out"].toPoint()
+    drag(t, a, QPoint(round(t.x(3.0)), a.y()))
+    assert editor.project.clips[0].sound("mic").fade_out == pytest.approx(1.0, abs=0.1)
+    r = t.sound()[0]
+    middle = QPoint(round(t.x(2.2)), round(t.volume_y(r, 100)))
+    drag(t, middle, QPoint(middle.x(), round(r.bottom() - 3)))
+    assert editor.project.clips[0].sound("mic").volume == pytest.approx(0, abs=10)
+    assert editor.project.clips[0].sound("system").volume == 100
+    for _ in range(3):
+        editor.undo()
+    sound = editor.project.clips[0].sound("mic")
+    assert (sound.volume, sound.fade_in, sound.fade_out) == (100, 0, 0)
+
+
+def test_cuts_follow_the_music(editor, tmp_path):
+    import wave
+
+    import numpy as np
+    rate, pace = 48000, 0.5  # 120 temps par minute, le premier à 0,3 s
+    samples = np.zeros(rate * 8, np.float32)
+    for b in np.arange(0.3, 7.8, pace):
+        n = np.arange(rate // 10)
+        samples[round(b * rate):round(b * rate) + len(n)] += np.sin(n * 0.012) * np.exp(-n / 900) * 0.9
+    with wave.open(str(tmp_path / "beat.wav"), "wb") as f:
+        f.setparams((1, 2, rate, 0, "NONE", ""))
+        f.writeframes((samples * 32000).astype(np.int16).tobytes())
+    p = editor.project
+    p.add_music(tmp_path / "beat.wav", 0.0)
+    assert (p.music[0].fade_in, p.music[0].fade_out) == (0, 0)
+    editor.prepare()
+    wait(lambda: ("music", p.music[0].path) in editor.player.tracks and not editor.preparing)
+    p.trim(0, end=3.1)
+    editor.timeline.select(("music", 0))
+    page = editor.pages["sound"]
+    page.rail.buttons[2].click()
+    page.every.set(0)
+    editor.sync_cuts()
+    wait(lambda: p.music[0].beats)
+    off = [abs((b - 0.3 + pace / 2) % pace - pace / 2) for b in p.music[0].beats]
+    assert max(off) < 0.05 and len(off) >= 11
+    cut = p.clip_start(1)
+    assert abs((cut - 0.3 + pace / 2) % pace - pace / 2) < 0.05 and abs(cut - 3.1) <= 0.3
+    page.every.set(1)
+    editor.cut_on_beats()
+    assert len(p.clips) >= 6
+    editor.undo()
+    assert len(p.clips) == 2
+
+
+def test_photos_become_clips(editor, monkeypatch, tmp_path):
+    from PySide6.QtGui import QImage
+    paths = []
+    for i, color in enumerate((Qt.green, Qt.yellow)):
+        image = QImage(301, 200, QImage.Format_RGB32)
+        image.fill(color)
+        paths.append(str(tmp_path / f"photo{i}.png"))
+        image.save(paths[-1])
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getOpenFileNames", lambda *a: (paths, ""))
+    editor.add_video()
+    clips = editor.project.clips
+    assert len(clips) == 4 and clips[3].duration == pytest.approx(3.0)
+    editor.project.trim(3, end=6.0)  # une photo s'allonge autant qu'on veut
+    assert clips[3].duration == pytest.approx(6.0)
+    editor.undo()
+    assert len(editor.project.clips) == 2
