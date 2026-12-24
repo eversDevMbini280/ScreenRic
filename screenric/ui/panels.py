@@ -589,9 +589,9 @@ def ready_label_art(p, r, key, _k):
     titles.draw(p, r, Text("Abc", 0.0, 2.0, "center", 34, **styles.LABELS[key]))
 
 
-def interview_art(p, r, key, _k):
-    look = styles.INTERVIEW[key] | {"position": "center", "size": 20, "align": "center"}
-    titles.draw(p, r, Text("Ton nom\nTa fonction", 0.0, 2.0, **look))
+def interview_art(p, r, key, k):
+    look = styles.INTERVIEW[key] | {"position": "center", "size": 20, "align": "center", "anim_time": 1.0}
+    titles.draw(p, r, Text("Ton nom\nTa fonction", 0.0, 3.0, **look), k)
 
 
 def shape_art(p, r, key, _k):
@@ -605,6 +605,7 @@ def models(names, art, picked):
     gallery.group.setExclusive(False)
     for c in gallery.choices.values():
         c.setCheckable(False)
+        c.REST = c.k = 1.0  # au repos, le modèle est montré en entier
     gallery.picked.connect(picked)
     return gallery
 
@@ -627,11 +628,11 @@ class TextPage(Page):
         inner.setContentsMargins(0, 0, 0, 0)
         self.places = ("top", "center", "bottom")
         self.position = Segments(("En haut", "Au centre", "En bas"))
-        self.position.picked.connect(lambda i: editor.edit(position=self.places[i]))
+        self.position.picked.connect(lambda i: editor.edit(position=self.places[i], dy=0.0))
         inner.addWidget(self.position)
         self.sides = ("left", "center", "right")
         self.side = Segments(("À gauche", "Au milieu", "À droite"))
-        self.side.picked.connect(lambda i: editor.edit(align=self.sides[i]))
+        self.side.picked.connect(lambda i: editor.edit(align=self.sides[i], dx=0.0))
         inner.addWidget(self.side)
         self.bind(inner, Level("Taille", 40, 3, percent), "size")
         self.bind(inner, Level("Taille des lignes suivantes", 100, 20, percent), "sub_size")
@@ -720,6 +721,23 @@ class TextPage(Page):
         box = self.card()
         box.addWidget(label("Première ligne : le nom. Deuxième ligne : la fonction.", "muted"))
         self.interview = models(styles.INTERVIEW, interview_art, self._apply_interview)
+        self.motions = {}
+        row = QHBoxLayout()
+        for field, text in (("anim_in", "Entrée"), ("anim_out", "Sortie")):
+            column = QVBoxLayout()
+            column.setSpacing(2)
+            choice = Select(f"Animation : {text}")
+            choice.setSizeAdjustPolicy(Select.AdjustToMinimumContentsLengthWithIcon)
+            choice.setMinimumContentsLength(6)
+            for key, title in titles.ANIMATIONS.items():
+                choice.addItem(title, key)
+            choice.activated.connect(lambda _i, f=field, c=choice: (editor.edit(**{f: c.currentData()}),
+                                                                    self.demo(f)))
+            column.addWidget(QLabel(text))
+            column.addWidget(choice)
+            row.addLayout(column, 1)
+            self.motions[field] = choice
+        box.addLayout(row)
         box.addWidget(self.interview)
         box.addStretch()
 
@@ -733,7 +751,16 @@ class TextPage(Page):
     def open(self, i):
         super().open(i)
         if hasattr(self, "time"):
-            self.time.setVisible(i >= 6)
+            self.time.setVisible(i >= 5)
+            self._show_motions()
+
+    def _show_motions(self):
+        """L'entrée et la sortie se règlent à deux endroits, qui disent toujours la même chose."""
+        item = self.editor.current()
+        if isinstance(item, Text):
+            for field, choice in self.motions.items():
+                choice.setCurrentIndex(choice.findData(getattr(item, field)))
+                self.fields[field][0].set(getattr(item, field))
 
     def demo(self, field):
         t = self.editor.current()
@@ -757,8 +784,15 @@ class TextPage(Page):
         self._set(styles.STYLES[name] | ({"box": False} if untouched else {}))
 
     def _apply_interview(self, name):
-        text = self.editor.current().text
-        self._set(styles.INTERVIEW[name] | ({} if "\n" in text else {"text": f"{text}\nTa fonction"}))
+        item = self.editor.current()
+        values = dict(styles.INTERVIEW[name])
+        if item.box and item.box_shape in labels.LOWER:  # déjà un bandeau : il reste où on l'a mis
+            for field in ("position", "align", "size"):
+                del values[field]
+        if "\n" not in item.text:
+            values["text"] = f"{item.text}\nTa fonction"
+        self._set(values)
+        self.demo("anim_in")
 
     def _set(self, values):
         """Change plusieurs réglages en une seule étape annulable."""
@@ -793,6 +827,7 @@ class TextPage(Page):
             self.edit.setPlainText(item.text)
         self.options.setVisible(text)
         self.rail.setVisible(text)
+        self._show_motions()
         for blend in self.blends:
             blend.show_for(item)
         if text:

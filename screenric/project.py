@@ -97,6 +97,8 @@ class Text:
     align: str = "center"  # left | center | right
     sub_size: int = 100  # taille des lignes après la première, en % de celle-ci
     sub_color: str = ""  # vide : la couleur du texte
+    dx: float = 0.0  # déplacement à la souris, en % de l'image
+    dy: float = 0.0
 
 
 @dataclass

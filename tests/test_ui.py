@@ -689,3 +689,58 @@ def test_right_click_on_a_video_offers_open_and_delete():
         a.trigger()
     assert asked == ["open", "trash"]
     videos.open_menu.close()
+
+
+def test_text_is_picked_moved_and_resized_on_the_video(editor):
+    editor.resize(1300, 720)
+    editor.player.seek(1.0)
+    editor.add_text()
+    wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
+    view, text = editor.preview, editor.project.texts[0]
+    editor.timeline.select(None)
+    wait(lambda: editor.panel.width() == editor.PANEL)
+    before = view._bounds(text)
+    QTest.mouseClick(view, Qt.LeftButton, pos=before.center().toPoint())
+    assert editor.timeline.selection == ("text", 0) and (text.dx, text.dy) == (0, 0)
+    wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
+
+    def pull(a, b):
+        QTest.mousePress(view, Qt.LeftButton, pos=a.toPoint())
+        QTest.mouseMove(view, ((a + b) / 2).toPoint())
+        QTest.mouseMove(view, b.toPoint())
+        QTest.mouseRelease(view, Qt.LeftButton, pos=b.toPoint())
+    start = view._bounds(text).center()
+    pull(start, start + QPoint(60, -50))
+    moved = view._bounds(text).center()
+    assert (moved - start - QPoint(60, -50)).manhattanLength() < 3
+    size, corner = text.size, view._bounds(text).bottomRight()
+    pull(corner, moved + (corner - moved) * 1.6)
+    assert text.size > size and (view._bounds(text).center() - moved).manhattanLength() < 2
+    assert editor.pages["text"].fields["size"][0].slider.value() == text.size
+    editor.undo()
+    text = editor.project.texts[0]
+    assert text.size == size and text.dx != 0
+    editor.undo()
+    assert (editor.project.texts[0].dx, editor.project.texts[0].dy) == (0, 0)
+    editor.timeline.select(("text", 0))
+    QTest.mouseClick(view, Qt.LeftButton, pos=(view.picture().topLeft() + QPoint(5, 5)).toPoint())
+    assert editor.timeline.selection is None
+
+
+def test_interview_plays_and_its_motion_can_be_set(editor):
+    editor.player.seek(1.0)
+    editor.add_text()
+    page, text = editor.pages["text"], editor.project.texts[0]
+    page.rail.buttons[5].click()
+    page.interview.choices["Cible dorée"].click()
+    assert editor.player.playing and page.time.isVisible()  # l'entrée est jouée aussitôt
+    assert page.motions["anim_in"].currentData() == text.anim_in == "unfold"
+    choice = page.motions["anim_out"]
+    choice.setCurrentIndex(choice.findData("fade"))
+    choice.activated.emit(choice.currentIndex())
+    assert text.anim_out == "fade"
+    editor.player.pause()
+    editor.edit(dx=12.0)
+    page.interview.choices["Papier"].click()
+    assert text.dx == 12.0 and text.box_shape == "boxes"  # changer de modèle garde la place
+    editor.player.pause()

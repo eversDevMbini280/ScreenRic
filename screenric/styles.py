@@ -20,9 +20,9 @@ def _neon(font, color, glow, **values):
 
 
 def _lower(font, shape, accent="#F5B921", sub_color="#FFFFFF", box_color="#12131A", **values):
-    """Nom et fonction, en bas à gauche, dévoilés puis refermés comme à la télévision."""
-    place = {"position": "bottom", "align": "left", "size": 7, "sub_size": 50, "anim_in": "wipe",
-             "anim_out": "wipe", "anim_time": 0.6, "bold": True}
+    """Nom et fonction, en bas à gauche, qui se déploient puis se referment comme à la télévision."""
+    place = {"position": "bottom", "align": "left", "size": 7, "sub_size": 50, "anim_in": "unfold",
+             "anim_out": "unfold", "anim_time": 0.9, "bold": True}
     return _box(font, values.pop("color", "#FFFFFF"), shape, box_color, box_border_color=accent,
                 sub_color=sub_color, box_radius=0) | place | values
 
@@ -32,19 +32,19 @@ INTERVIEW = {
     "Cible dorée": _lower("Montserrat", "target"),
     "Ligne dorée": _lower("Montserrat", "cross"),
     "Trait doré": _lower("Montserrat", "side"),
-    "Bande dorée": _lower("Montserrat", "band", sub_color="#150F26"),
+    "Bande dorée": _lower("Montserrat", "band", anim_in="curtain", anim_out="curtain", sub_color="#150F26"),
     "Souligné fin": _lower("Raleway", "under", spacing=4),
     "Papier": _lower("Montserrat", "boxes", color="#12131A", sub_color="#12131A", box_color="#FFFFFF"),
-    "Carré violet": _lower("Poppins", "square", accent="#7A2BE2", color="#12131A", sub_color="#5A5A66",
+    "Carré violet": _lower("Poppins", "square", anim_in="curtain", anim_out="curtain", accent="#7A2BE2", color="#12131A", sub_color="#5A5A66",
                            box_color="#FFFFFF"),
-    "Losange rouge": _lower("Oswald", "diamond", accent="#E0194B"),
-    "Équerre": _lower("Outfit", "hook"),
+    "Losange rouge": _lower("Oswald", "diamond", anim_in="build", anim_out="build", accent="#E0194B"),
+    "Équerre": _lower("Outfit", "hook", anim_in="build", anim_out="build"),
     "Journal TV": _lower("Archivo Black", "slab", accent="#FFFFFF", sub_color="#12131A", box_color="#C8102E",
                          bold=False),
-    "Capsules": _lower("Poppins", "pills", accent="#FFFFFF", sub_color="#C2185B", box_color="#D81B60"),
+    "Capsules": _lower("Poppins", "pills", anim_in="build", anim_out="build", accent="#FFFFFF", sub_color="#C2185B", box_color="#D81B60"),
     "Prestige": _lower("Cinzel", "gold", box_color="#C98A1B", box_color2="#FFE08A", color="#1B1405",
                        sub_color="#3A2C08"),
-    "Direct bleu": _lower("Teko", "boxes", accent="#FFFFFF", sub_color="#0B3A8C", box_color="#1257D6",
+    "Direct bleu": _lower("Teko", "boxes", anim_in="curtain", anim_out="curtain", accent="#FFFFFF", sub_color="#0B3A8C", box_color="#1257D6",
                           box_color2="#19A7F0", size=9),
     "Trait néon": _lower("Outfit", "side", accent="#2EF2C8", sub_color="#2EF2C8"),
 }

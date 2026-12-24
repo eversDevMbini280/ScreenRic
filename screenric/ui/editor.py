@@ -89,6 +89,11 @@ class Editor(Backdrop):
 
         self.player.moved.connect(self._moved)
         self.player.state_changed.connect(self._play_state)
+        self.preview.picked.connect(lambda i: self.timeline.select(None if i is None else ("text", i)))
+        self.preview.grabbed.connect(self.new_step)
+        self.preview.edited.connect(lambda values: self.edit(**values))
+        self.preview.dropped.connect(self._text_dropped)
+        self.preview.typed.connect(self._write)
         self.timeline.seeked.connect(self.player.seek)
         self.timeline.selected.connect(self._selected)
         self.timeline.edited.connect(self.changed)
@@ -348,6 +353,17 @@ class Editor(Backdrop):
         self.timeline.update()
         self.player.frame.emit()
         self.save_timer.start()
+
+    def _text_dropped(self):
+        """Fin d'un déplacement ou d'un agrandissement à la souris."""
+        self.new_step()
+        self.pages["text"].load(self.current())
+
+    def _write(self):
+        """Double-clic sur un texte de l'image : on l'écrit."""
+        self.pages["text"].rail.set(0)
+        self.text_edit.setFocus()
+        self.text_edit.selectAll()
 
     def show_moment(self, start, length, rest):
         """Joue un court passage pour montrer un effet, puis revient sur `rest`."""

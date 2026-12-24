@@ -272,3 +272,29 @@ def test_bold_also_works_on_variable_fonts():
         p.end()
         return pixels(image).sum()
     assert ink(True) > 1.25 * ink(False)
+
+
+@pytest.mark.parametrize("name", titles.STAGED)
+def test_banners_unfold_in_steps(name):
+    banner = Text("Jeanne\nReporter", 0.0, 4.0, **styles.INTERVIEW["Cible dorée"] | {
+        "anim_in": name, "anim_out": name, "anim_time": 1.0})
+
+    def ink(t):
+        image = QImage(640, 360, QImage.Format_RGB32)
+        image.fill(QColor("black"))
+        p = QPainter(image)
+        titles.draw(p, QRectF(0, 0, 640, 360), banner, t)
+        p.end()
+        return pixels(image)
+    rest = ink(2.0)
+    assert ink(0.0).sum() == 0 and np.array_equal(rest, ink(None))
+    amounts = [ink(t).sum() for t in (0.2, 0.5, 0.8)]
+    assert 0 < amounts[0] < amounts[1] < amounts[2] <= rest.sum() * 1.05
+    assert np.abs(ink(3.5) - ink(0.5)).max() < 60  # la sortie rejoue l'entrée à l'envers
+
+
+def test_bounds_follow_the_offset():
+    rect = QRectF(0, 0, 640, 360)
+    here = titles.bounds(rect, Text("Bonjour", 0.0), "Montserrat")
+    there = titles.bounds(rect, Text("Bonjour", 0.0, dx=10, dy=-20), "Montserrat")
+    assert there.x() - here.x() == pytest.approx(64) and there.y() - here.y() == pytest.approx(-72)

@@ -1,8 +1,9 @@
 """Aperçu : lecture synchronisée de la timeline."""
+import math
 import time
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtMultimedia import (QAudio, QAudioFormat, QAudioSink, QMediaDevices, QMediaPlayer,
                                   QVideoSink)
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -212,21 +213,149 @@ class Player(QObject):
 
 
 class Preview(QWidget):
+    """L'image du montage. Un texte s'y choisit d'un clic, se déplace, et s'agrandit par ses coins."""
+    picked = Signal(object)  # numéro du texte, ou None
+    edited, grabbed, dropped, typed = Signal(dict), Signal(), Signal(), Signal()
+    SIZES = (3, 40)  # comme le curseur « Taille »
+
     def __init__(self, player):
         super().__init__()
         self.player, self.still = player, None  # `still` : texte en cours de réglage
+        self.drag, self.guides = None, (False, False)
         self.setMinimumSize(320, 150)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMouseTracking(True)
         player.frame.connect(self.update)
+
+    def picture(self):
+        """Place de l'image dans le composant."""
+        w, h = self.player.project.size
+        scale = min(self.width() / w, self.height() / h)
+        return QRectF((self.width() - w * scale) / 2, (self.height() - h * scale) / 2, w * scale, h * scale)
+
+    # ---- souris --------------------------------------------------------
+    def _bounds(self, item):
+        return titles.bounds(self.picture(), item, self.font().family())
+
+    def _visible(self, item):
+        return item.start <= self.player.position < item.start + item.duration
+
+    def _corner(self, at):
+        """Vrai si `at` est sur un coin du texte choisi."""
+        if self.still is None or self.player.playing or not self._visible(self.still):
+            return False
+        r = self._bounds(self.still)
+        return r is not None and any((at - c).manhattanLength() < 13 for c in
+                                     (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()))
+
+    def _hit(self, at):
+        texts = self.player.project.texts
+        order = sorted(range(len(texts)), key=lambda i: (texts[i] is self.still, i), reverse=True)
+        for i in order:  # le texte déjà choisi d'abord, puis ceux du dessus
+            if self._visible(texts[i]) and (r := self._bounds(texts[i])) \
+                    and r.adjusted(-5, -5, 5, 5).contains(at):
+                return i
+        return None
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        at, corner = e.position(), self._corner(e.position())
+        found = None if corner else self._hit(at)
+        self.player.pause()
+        if not corner:
+            if found is None:
+                if self.still is not None:
+                    self.picked.emit(None)
+                return
+            if self.player.project.texts[found] is not self.still:
+                self.picked.emit(found)
+        item = self.still
+        if item is None:
+            return
+        self.grabbed.emit()
+        center = self._bounds(item).center()
+        self.drag = {"at": at, "corner": corner, "center": center, "size": item.size,
+                     "dx": item.dx, "dy": item.dy, "moved": False}
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        at = e.position()
+        if not self.drag:
+            over = Qt.SizeFDiagCursor if self._corner(at) else \
+                Qt.SizeAllCursor if self._hit(at) is not None else Qt.ArrowCursor
+            self.setCursor(over)
+            return
+        d = self.drag
+        if not d["moved"] and (at - d["at"]).manhattanLength() < 4:
+            return  # un simple clic ne déplace rien
+        d["moved"] = True
+        self._resize(d, at) if d["corner"] else self._move(d, at)
+        self.update()
+
+    def _place(self, center):
+        """Décalage à donner au texte pour que son centre soit en `center`."""
+        item, r = self.still, self.picture()
+        now = self._bounds(item).center()
+        return {"dx": round(item.dx + (center.x() - now.x()) / r.width() * 100, 3),
+                "dy": round(item.dy + (center.y() - now.y()) / r.height() * 100, 3)}
+
+    def _move(self, d, at):
+        r = self.picture()
+        x, y = d["center"].x() + at.x() - d["at"].x(), d["center"].y() + at.y() - d["at"].y()
+        middle = r.center()
+        self.guides = abs(x - middle.x()) < 6, abs(y - middle.y()) < 6  # aimanté au milieu
+        x = middle.x() if self.guides[0] else max(r.left(), min(r.right(), x))
+        y = middle.y() if self.guides[1] else max(r.top(), min(r.bottom(), y))
+        self.edited.emit(self._place(QPointF(x, y)))
+
+    def _resize(self, d, at):
+        def far(point):
+            away = point - d["center"]
+            return math.hypot(away.x(), away.y())
+        low, high = self.SIZES
+        size = round(d["size"] * far(at) / max(1.0, far(d["at"])))
+        self.edited.emit({"size": max(low, min(high, size))} | {"dx": self.still.dx, "dy": self.still.dy})
+        self.edited.emit({"size": self.still.size} | self._place(d["center"]))  # il grandit sur place
+
+    def mouseReleaseEvent(self, _e):
+        if self.drag:
+            moved, self.drag, self.guides = self.drag["moved"], None, (False, False)
+            self.update()
+            if moved:
+                self.dropped.emit()
+
+    def mouseDoubleClickEvent(self, e):
+        self.drag = None
+        if self._hit(e.position()) is not None:
+            self.typed.emit()
+
+    def _frame(self, p, rect):
+        """Cadre et coins du texte choisi, avec les repères du milieu."""
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("#34C759"), 1))
+        if self.guides[0]:
+            p.drawLine(QPointF(rect.center().x(), rect.top()), QPointF(rect.center().x(), rect.bottom()))
+        if self.guides[1]:
+            p.drawLine(QPointF(rect.left(), rect.center().y()), QPointF(rect.right(), rect.center().y()))
+        r = self._bounds(self.still)
+        if r is None:
+            return
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(0, 0, 0, 110), 3))
+        p.drawRect(r)
+        p.setPen(QPen(QColor("white"), 1))
+        p.drawRect(r)
+        p.setPen(QPen(QColor(0, 0, 0, 110), 1))
+        p.setBrush(QColor("white"))
+        for c in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()):
+            p.drawEllipse(c, 4, 4)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         project = self.player.project
-        w, h = project.size
-        scale = min(self.width() / w, self.height() / h)
-        rect = QRectF((self.width() - w * scale) / 2, (self.height() - h * scale) / 2,
-                      w * scale, h * scale)
+        rect = self.picture()
         p.fillRect(rect, QColor("black"))
         clip, _ = self.player.current()
         if clip is None:
@@ -259,3 +388,6 @@ class Preview(QWidget):
             if item.start <= t < item.start + item.duration:
                 resting = item is self.still and not player.playing
                 titles.draw(p, rect, item, None if resting else t - item.start)
+        p.setClipping(False)
+        if self.still is not None and not player.playing and self._visible(self.still):
+            self._frame(p, rect)

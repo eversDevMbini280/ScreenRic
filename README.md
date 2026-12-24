@@ -41,7 +41,7 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 
 - **Cut** with split, trim, delete, reorder and undo. Your original recording is never modified.
 - **Clean up your voice** in one click: less background noise, more clarity, even volume.
-- **Add titles** with 24 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own.
+- **Add titles** with 27 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own. Drag them anywhere on the video.
 - **Add** music, photos, title cards and other videos.
 - **Shape the sound** by dragging volume and fades straight on the timeline.
 - **Export** to MP4 in the original size, Full HD or vertical 9:16.

@@ -1,5 +1,6 @@
 """Dessin des textes et des cartons, commun à l'aperçu et à l'export."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -15,7 +16,9 @@ ANIMATIONS = {
     "spin": "Tourné", "flip": "Retourné", "stretch": "Étiré", "wipe": "Dévoilé", "shake": "Secousse",
     "flicker": "Néon", "type": "Machine à écrire", "words": "Mot à mot", "cascade": "Cascade",
     "rain": "Pluie", "letters": "Lettres pop", "wave": "Vague", "tumble": "Culbute",
-    "scatter": "Éclaté", "twinkle": "Scintille", "zoomletters": "Lettres zoom"}
+    "scatter": "Éclaté", "twinkle": "Scintille", "zoomletters": "Lettres zoom",
+    "unfold": "Déploiement", "curtain": "Rideau", "build": "Assemblage"}
+STAGED = ("unfold", "curtain", "build")  # traits, blocs puis lignes entrent l'un après l'autre
 LETTERS = ("cascade", "rain", "letters", "wave", "tumble", "scatter", "twinkle", "zoomletters")
 
 
@@ -101,10 +104,18 @@ def _weigh(font, weight):
         font.setWeight(weight)
 
 
-def _text(p, rect, item, base, name, k):
+def bounds(rect, item, family):
+    """Cadre d'un texte au repos, étiquette comprise ; None s'il est vide."""
+    if not item.text.strip():
+        return None
+    return _layout(rect, item, min(rect.height(), rect.width() * 0.75), family).edges
+
+
+def _layout(rect, item, base, family):
+    """Place les lignes et l'étiquette dans l'image."""
     if item.font:
         fonts.families()
-    font = QFont(item.font or p.font().family())
+    font = QFont(item.font or family)
     size = max(6, round(base * item.size / 100))
     font.setPixelSize(size)
     _weigh(font, QFont.Bold if item.bold else QFont.Normal)
@@ -153,8 +164,19 @@ def _text(p, rect, item, base, name, k):
         off = edges.center().x() - rect.center().x()
         move = max(-spare, min(spare, off)) - off
     for r in (box, label, edges, around):
-        r.translate(move, 0)
+        r.translate(move + item.dx / 100 * rect.width(), item.dy / 100 * rect.height())
     around = around.united(edges)
+    return SimpleNamespace(size=size, pad=pad, gap=gap, rows=rows, first=first, lines=lines, air=air, box=box,
+                           label=label, shapes=shapes, edges=edges, around=around)
+
+
+def _text(p, rect, item, base, name, k):
+    at = _layout(rect, item, base, p.font().family())
+    if name in STAGED:
+        _staged(p, at, item, name, k)
+        return
+    size, pad, box, around = at.size, at.pad, at.box, at.around
+    rows, first, lines, air, label, shapes = at.rows, at.first, at.lines, at.air, at.label, at.shapes
 
     # ---- animation : opacité, déplacement, rotation, échelle, lettres visibles
     ease, left = 1 - (1 - k) ** 3, 1 - k
@@ -216,9 +238,7 @@ def _text(p, rect, item, base, name, k):
     path, under, y = QPainterPath(), QPainterPath(), box.top()  # under : la seconde ligne
     letters = []  # (lettre, position, police), pour les animations lettre par lettre
     for number, (line, face, m) in enumerate(rows):
-        wide = m.horizontalAdvance(line)
-        x = {"left": box.left(), "right": box.right() - wide}.get(
-            item.align, box.center().x() - (wide - gap) / 2)
+        x = _line_x(at, item, m, line)
         y += air if number == first else 0
         base_line = y + m.ascent()
         if shown is None:
@@ -245,10 +265,10 @@ def _text(p, rect, item, base, name, k):
         if not under.isEmpty():
             _ink(p, under, item, size * item.sub_size / 100, box, item.sub_color)
         return
-    for n, (c, at, face, m, second) in enumerate(letters):
+    for n, (c, spot, face, m, second) in enumerate(letters):
         path = QPainterPath()
-        path.addText(at, face, c)
-        middle = QPointF(at.x() + m.horizontalAdvance(c) / 2, at.y() - m.capHeight() / 2)
+        path.addText(spot, face, c)
+        middle = QPointF(spot.x() + m.horizontalAdvance(c) / 2, spot.y() - m.capHeight() / 2)
         # Chaque lettre part un peu après la précédente ; « scintille » les prend dans le désordre.
         order = (n * 7) % len(letters) if name == "twinkle" and len(letters) % 7 else n
         late = 0.6 * order / max(1, len(letters) - 1)
@@ -278,6 +298,69 @@ def _text(p, rect, item, base, name, k):
         p.translate(-middle)
         _ink(p, path, item, size * item.sub_size / 100 if second else size, box,
              item.sub_color if second else "")
+        p.restore()
+
+
+def _line_x(at, item, m, line):
+    wide = m.horizontalAdvance(line)
+    return {"left": at.box.left(), "right": at.box.right() - wide}.get(
+        item.align, at.box.center().x() - (wide - at.gap) / 2)
+
+
+def _staged(p, at, item, name, k):
+    """Entrée en plusieurs temps : les traits et les blocs, puis le nom, puis la fonction."""
+    if k <= 0:
+        return
+    p.setOpacity(item.opacity / 100)
+
+    def step(start, end):
+        e = max(0.0, min(1.0, (k - start) / (end - start)))
+        return e, 1 - (1 - e) ** 3
+
+    for i, (path, role) in enumerate(at.shapes):
+        late = 0.3 * i / max(1, len(at.shapes) - 1)
+        e, soft = step(late, late + 0.4)
+        if not e:
+            continue
+        r = path.boundingRect().translated(at.label.topLeft())
+        if name == "build":
+            sx = sy = _overshoot(e)
+            origin = r.center()
+        else:  # un trait s'allonge dans son sens, un bloc s'ouvre depuis la gauche ou depuis le bas
+            along = r.width() >= r.height() if name == "unfold" else r.width() > r.height() * 12
+            sx, sy = (soft, 1.0) if along else (1.0, soft)
+            origin = r.bottomLeft()
+        p.save()
+        p.translate(origin)
+        p.scale(max(0.001, sx), max(0.001, sy))
+        p.translate(-origin)
+        _label(p, at.label, item, at.size, [(path, role)])
+        p.restore()
+
+    y = at.box.top()
+    parts = [[at.rows[:at.first], 0.25, 0.75, at.size, ""],
+             [at.rows[at.first:], 0.5, 1.0, at.size * item.sub_size / 100, item.sub_color]]
+    if not at.shapes:
+        parts[0][1:3] = 0.0, 0.7
+    for rows, start, end, size, color in parts:
+        y += at.air if rows and rows is parts[1][0] else 0
+        top, path = y, QPainterPath()
+        for line, face, m in rows:
+            path.addText(QPointF(_line_x(at, item, m, line), y + m.ascent()), face, line)
+            y += m.height()
+        e, soft = step(start, end)
+        if not rows or not e:
+            continue
+        tall = y - top
+        window = QRectF(at.box.left() - size, top, at.box.width() + 2 * size, tall)
+        p.save()
+        if name == "build":
+            p.setOpacity(item.opacity / 100 * min(1.0, e * 2))
+            p.translate(-(1 - soft) * size * 1.5, 0)
+        elif e < 1:  # la ligne sort de derrière un bord invisible
+            p.setClipRect(window, Qt.IntersectClip)
+            p.translate(0, (1 - soft) * tall * (1 if name == "unfold" else -1))
+        _ink(p, path, item, size, at.box, color)
         p.restore()
 
 
