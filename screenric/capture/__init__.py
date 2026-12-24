@@ -8,6 +8,9 @@ BITRATES = {"light": 2_000_000, "balanced": 4_000_000, "sharp": 8_000_000}
 # Ce que chaque système sait filmer.
 AREAS = ("screen", "window", "region") if sys.platform.startswith("linux") else ("screen", "region")
 
+# macOS ne laisse pas enregistrer le son du système.
+SYSTEM_SOUND = sys.platform != "darwin"
+
 
 @dataclass
 class Options:

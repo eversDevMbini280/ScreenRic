@@ -50,6 +50,7 @@ class GenericRecorder(QObject):
     choosing = Signal(object)
     _muxed = Signal(str)
     region = screen = None
+    last_error = ""  # souci de son : l'image, elle, est gardée
 
     def __init__(self, options, folder):
         super().__init__()
@@ -138,7 +139,7 @@ class GenericRecorder(QObject):
                 self.process.wait()
             for t in self.threads:
                 t.join(5)
-            error = next((t.error for t in self.threads if t.error), "")
+            self.last_error = next((t.error for t in self.threads if t.error), self.last_error)
             video = Path(f"{self.base}.video.mkv")
             args, maps = ["-i", video], ["-map", "0:v"]
             for i, t in enumerate(self.threads):

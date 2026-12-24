@@ -1,4 +1,5 @@
 """Commandes de capture Windows et macOS, vérifiées sans filmer l'écran."""
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -40,3 +41,24 @@ def test_macos_crops_the_zone(recorder, monkeypatch, tmp_path):
                "-vf", recorder._crop() + "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", out)
     info = ffmpeg.probe(out)
     assert (info["width"], info["height"]) == (400, 100)
+
+
+def test_a_missing_microphone_does_not_stop_the_video(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    rec = generic.GenericRecorder(Options(system=False), tmp_path)
+    monkeypatch.setattr(rec, "_input", lambda: ["-re", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30"])
+    monkeypatch.setattr(generic.AudioThread, "run", lambda self: setattr(self, "error", "aucun micro"))
+    seen = []
+    rec.paused.connect(lambda: seen.append("pause"))
+    rec.finished.connect(lambda: seen.append("fin"))
+    rec.resume()
+    time.sleep(1)
+    rec.pause()
+    limit = time.monotonic() + 20
+    while not seen and time.monotonic() < limit:
+        app.processEvents()
+        time.sleep(0.02)
+    assert seen == ["pause"] and rec.last_error == "aucun micro"
+    rec.stop()
+    assert seen == ["pause", "fin"]
+    assert ffmpeg.probe(next(rec.raw.glob("segment_*.mkv")))["duration"] > 0.2

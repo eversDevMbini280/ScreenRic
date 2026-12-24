@@ -1,6 +1,16 @@
-Light screen recorder with a built-in video editor, for **Ubuntu 26.04**.
+Light screen recorder with a built-in video editor.
 
-**Install:** download `ScreenRic-Ubuntu.deb`, then open it with the App Center, or run
-`sudo apt install ./ScreenRic-Ubuntu.deb` in the folder where you saved it.
+| Your computer | File |
+|---|---|
+| Ubuntu 26.04 | `ScreenRic-Ubuntu.deb`, then `sudo apt install ./ScreenRic-Ubuntu.deb` |
+| Windows 10 or 11 (test version) | `ScreenRic-Windows.exe` |
+| Mac with an Apple chip, M1 or newer (test version) | `ScreenRic-Mac-Apple.dmg` |
+| Mac with an Intel chip (test version) | `ScreenRic-Mac-Intel.dmg` |
 
-Windows and macOS are not ready yet: nobody has recorded with ScreenRic on a real machine there.
+The Windows and macOS versions are not signed yet, so the system warns you the first time:
+
+- **Windows:** click "More info", then "Run anyway".
+- **macOS:** try to open ScreenRic once, then go to System Settings, Privacy & Security, and click "Open Anyway". macOS also asks
+  for permission to record the screen; the computer's sound cannot be recorded there.
+
+Found a problem? [Tell us](https://github.com/eversDevMbini280/ScreenRic/issues). These versions include FFmpeg, which is under the GPL.

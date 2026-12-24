@@ -1,5 +1,5 @@
-name: Ubuntu package
-# Builds the .deb, installs it on a clean Ubuntu 26.04 and runs every test on the installed copy.
+name: Packages
+# Builds the Ubuntu, Windows and macOS packages, and tries each one on a clean machine.
 # A tag "v..." also publishes it as a release.
 on:
   push:
@@ -36,12 +36,95 @@ jobs:
           PYTHONPATH=/usr/lib/screenric QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short
       - uses: actions/upload-artifact@v4
         with:
-          name: ScreenRic-Ubuntu
+          name: package-ubuntu
           path: dist/ScreenRic-Ubuntu.deb
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller pillow
+      - run: python packaging/icon.py
+      - run: pyinstaller --noconfirm packaging/screenric.spec
+      - run: choco install innosetup --no-progress -y
+      - name: Build the installer
+        shell: pwsh
         run: |
-          apt-get install -y gh git
-          gh release create "$GITHUB_REF_NAME" dist/ScreenRic-Ubuntu.deb --repo "$GITHUB_REPOSITORY" --title "ScreenRic ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
+          $version = python -c "import screenric; print(screenric.__version__)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it, then record, edit and export with the installed app
+        shell: pwsh
+        run: |
+          Start-Process -Wait dist\ScreenRic-Windows.exe "/VERYSILENT /SUPPRESSMSGBOXES"
+          $app = Start-Process -PassThru "$env:LOCALAPPDATA\Programs\ScreenRic\ScreenRic.exe" "--self-test $pwd\check"
+          $done = $app.WaitForExit(180000)
+          Get-Content check\log.txt
+          if (-not $done -or -not (Select-String -Quiet "^OK$" check\log.txt)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-windows
+          path: check/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: dist/ScreenRic-Windows.exe
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, chip: Apple }
+          - { os: macos-15-intel, chip: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller pillow
+      - run: python packaging/icon.py
+      - run: pyinstaller --noconfirm packaging/screenric.spec
+      - name: Build the disk image
+        run: |
+          codesign --verify --deep dist/ScreenRic.app
+          mkdir dmg && cp -R dist/ScreenRic.app dmg/ && ln -s /Applications dmg/Applications
+          for i in 1 2 3; do hdiutil create -volname ScreenRic -srcfolder dmg -ov -format UDZO "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" && break; sleep 5; done
+      - name: Open the disk image, then record, edit and export with the app
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/screenric "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg"
+          cp -R /tmp/screenric/ScreenRic.app /Applications/
+          /Applications/ScreenRic.app/Contents/MacOS/ScreenRic --self-test "$PWD/check" > app.log 2>&1 &
+          app=$!
+          for i in $(seq 1 90); do kill -0 $app 2>/dev/null || break; sleep 2; done
+          kill $app 2>/dev/null || true
+          cat app.log check/log.txt
+          grep -qx OK check/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-mac-${{ matrix.chip }}
+          path: check/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-mac-${{ matrix.chip }}
+          path: dist/ScreenRic-Mac-${{ matrix.chip }}.dmg
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [deb, windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "ScreenRic ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
         env:
           GH_TOKEN: ${{ github.token }}

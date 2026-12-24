@@ -201,6 +201,10 @@ class Home(Backdrop):
             self.checks["webcam"].setChecked(False)
             self.checks["webcam"].setEnabled(False)
             self.checks["webcam"].setText("Aucune webcam")
+        if not capture.SYSTEM_SOUND:
+            self.checks["system"].setChecked(False)
+            self.checks["system"].setEnabled(False)
+            self.checks["system"].setText("Son du Mac indisponible")
         box.addLayout(grid)
         box.addSpacing(16)
         box.addWidget(QLabel("Qualité de l'image"))
@@ -279,7 +283,8 @@ class Home(Backdrop):
         self.record.set_state(state)
         idle = state == "idle"
         for key, tile in self.checks.items():
-            tile.setEnabled(idle and (key != "webcam" or bool(QMediaDevices.videoInputs())))
+            tile.setEnabled(idle and (key != "webcam" or bool(QMediaDevices.videoInputs()))
+                            and (key != "system" or capture.SYSTEM_SOUND))
         for b in (*self.quality.buttons(), *self.area.buttons()):
             b.setEnabled(idle)
         for w in (self.list, self.open, self.remove):
