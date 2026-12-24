@@ -36,6 +36,7 @@ def paint(p, rect, name, k, before, after):
     elif k >= 1:
         after(p, rect)
     else:
+        before(p, rect)  # sans fond, un trait indéfini apparaît là où deux images se touchent
         EFFECTS.get(name, EFFECTS["fade"])(p, rect, k, before, after)
     p.restore()
 

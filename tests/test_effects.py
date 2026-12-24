@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QApplication
 
 from screenric import audio, ffmpeg, fonts, titles, transitions
 from screenric.export import export
@@ -10,7 +11,7 @@ from screenric.project import Text
 
 @pytest.fixture(scope="module", autouse=True)
 def app():
-    return QGuiApplication.instance() or QGuiApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 def frame(path, index, w=320, h=180):
@@ -29,8 +30,9 @@ def flat(color):
     return lambda q, r: q.fillRect(r, QColor(*map(int, color)))
 
 
-def painted(name, k, before=(255, 0, 0), after=(0, 0, 255)):
+def painted(name, k, before=(255, 0, 0), after=(0, 0, 255), under="black"):
     image = QImage(320, 180, QImage.Format_RGB32)
+    image.fill(QColor(under))
     p = QPainter(image)
     transitions.paint(p, QRectF(0, 0, 320, 180), name, k, flat(before), flat(after))
     p.end()
@@ -45,6 +47,7 @@ def test_transition_goes_from_one_picture_to_the_other(name):
     assert np.abs(painted(name, 0.02) - red).mean() < 25
     assert np.abs(painted(name, 0.98) - blue).mean() < 25
     middle = painted(name, 0.45)
+    assert np.abs(middle - painted(name, 0.45, under="white")).max() <= 2  # aucun trou
     assert np.abs(middle - red).mean() > 8 or name in ("flip", "flipv", "glitch", "zoomin")
     assert np.abs(middle - painted(name, 0.45)).max() <= 2  # l'export doit égaler l'aperçu
 
