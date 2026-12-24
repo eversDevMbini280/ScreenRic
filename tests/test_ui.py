@@ -366,3 +366,31 @@ def test_smallest_window_keeps_the_whole_timeline(project):
     editor = window.editor
     assert editor.minimumSizeHint().height() <= editor.height()
     window.close()
+
+
+def test_mic_and_pc_sound_are_edited_separately(editor):
+    from screenric.ui.timeline import LEAD, row_top
+    t, p = editor.timeline, editor.project
+
+    def click(track, seconds):
+        top, high = row_top(track)
+        QTest.mouseClick(t, Qt.LeftButton, pos=QPoint(round(LEAD + seconds * t.scale), int(top + high / 2)))
+
+    click("mic", 1.0)
+    assert t.selection == ("mic", 0) and editor.pages["sound"].title.text() == "Micro"
+    editor.pages["sound"].fields["volume"][0].set(40)
+    editor.pages["sound"].fields["fade_in"][0].set(10)
+    click("system", 1.0)
+    assert t.selection == ("system", 0) and editor.pages["sound"].title.text() == "Son du PC"
+    assert editor.pages["sound"].fields["volume"][0].slider.value() == 100
+    clip = p.clips[0]
+    assert (clip.sound("mic").volume, clip.sound("mic").fade_in) == (40, 1.0)
+    assert clip.sound("system").volume == 100 and not p.music
+    editor.delete()  # le son du PC part, le micro et la vidéo restent
+    assert not p.hears(0, "system") and p.hears(0, "mic") and p.hears(1, "system") and len(p.clips) == 2
+    editor.undo()
+    assert p.hears(0, "system")
+    click("mic", 2.0)
+    editor.split()
+    assert [m.track for m in p.music] == ["mic", "mic"] and len(p.clips) == 2
+    assert p.hears(0, "system") and not p.hears(0, "mic")

@@ -309,6 +309,8 @@ class Editor(Backdrop):
         if not self.timeline.selection:
             return None
         kind, i = self.timeline.selection
+        if kind in ("mic", "system"):
+            return self.project.clips[i].sound(kind) if self.project.hears(i, kind) else None
         items = self.project.items("clip" if kind == "cut" else kind)
         return items[i] if i < len(items) else None
 
@@ -427,8 +429,8 @@ class Editor(Backdrop):
         self.player.seek(self.player.position + dt)
 
     def split(self):
-        if self.timeline.selection and self.timeline.selection[0] == "music":
-            self._split_sound(self.timeline.selection[1])
+        if self.timeline.selection and self.timeline.selection[0] in ("music", "mic", "system"):
+            self._split_sound(*self.timeline.selection)
             return
         if not self.project.can_split(self.player.position):
             self.say("Place la tête de lecture au milieu d'un morceau pour le couper.", 4)
@@ -450,14 +452,20 @@ class Editor(Backdrop):
             begin = self.project.clip_start(i)
             self.project.delete_clip(i)
             self.player.position = min(begin, self.project.duration)
+        elif kind in ("mic", "system"):
+            self.project.remove_sound(i, kind)
         else:
             del (self.project.texts if kind == "text" else self.project.music)[i]
         self.timeline.select(None)
         self.changed()
 
-    def _split_sound(self, i):
+    def _split_sound(self, kind, i):
         before = self.project.state()
+        if kind != "music":  # couper un seul son le rend indépendant de la vidéo
+            self.project.detach_sound(i, kind)
+            i = len(self.project.music) - 1
         if not self.project.split_sound(i, self.player.position):
+            self.project.restore(before)
             self.say("Place la tête de lecture au milieu de ce son pour le couper.", 4)
             return
         self._keep(before)
@@ -474,7 +482,8 @@ class Editor(Backdrop):
     def detach(self):
         kind, i = self.timeline.selection or (None, 0)
         before = self.project.state()
-        if kind != "clip" or not self.project.detach_sound(i):
+        track = kind if kind in ("mic", "system") else None
+        if not (track or kind == "clip") or not self.project.detach_sound(i, track):
             self.say("Ce bloc n'a pas de son à séparer.", 4)
             return
         self._keep(before)
@@ -492,8 +501,11 @@ class Editor(Backdrop):
     clipboard = None  # (sorte, copie), commun à tous les projets ouverts
 
     def copy(self):
-        kind, _ = self.timeline.selection or (None, 0)
-        if kind in ("clip", "text", "music"):
+        kind, i = self.timeline.selection or (None, 0)
+        if kind in ("mic", "system"):
+            Editor.clipboard = "music", self.project.loose_sound(i, kind), self.project.folder
+            self.say("Copié.", 2)
+        elif kind in ("clip", "text", "music"):
             Editor.clipboard = kind, replace(self.current()), self.project.folder
             self.say("Copié.", 2)
 
@@ -511,10 +523,16 @@ class Editor(Backdrop):
 
     def duplicate(self):
         kind, i = self.timeline.selection or (None, 0)
-        if kind not in ("clip", "text", "music"):
+        if kind not in ("clip", "text", "music", "mic", "system"):
             self.say("Clique d'abord sur ce que tu veux dupliquer.", 4)
             return
         self.project.checkpoint()
+        if kind in ("mic", "system"):
+            sound = self.project.loose_sound(i, kind)
+            at = self.project.paste("music", sound, sound.start + sound.duration)
+            self.timeline.select(("music", at))
+            self.changed()
+            return
         self.timeline.select((kind, self.project.duplicate(kind, i)))
         self.changed()
 
@@ -530,7 +548,7 @@ class Editor(Backdrop):
             a.setShortcut(QKeySequence(keys))
             a.setShortcutVisibleInContextMenu(True)
             a.setEnabled(enabled)
-        if kind in ("clip", "text", "music"):
+        if kind in ("clip", "text", "music", "mic", "system"):
             if kind != "text":
                 add("Couper ici", "cut", self.split, "S")
             add("Dupliquer", "twice", self.duplicate, "Ctrl+D")
@@ -539,6 +557,9 @@ class Editor(Backdrop):
         if kind == "clip" and self.project.clips[i].kind == "video":
             menu.addSeparator()
             add("Séparer le son", "music", self.detach, enabled=not self.project.clips[i].detached)
+        if kind in ("mic", "system"):
+            menu.addSeparator()
+            add("Séparer de la vidéo", "music", self.detach)
         if kind == "clip" and i:
             add("Transition d'entrée", "join", lambda: self.timeline.select(("cut", i)))
         if kind:

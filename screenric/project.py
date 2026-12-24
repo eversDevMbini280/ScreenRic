@@ -19,6 +19,15 @@ class Source:
 
 
 @dataclass
+class Sound:
+    """Réglages d'une des pistes d'un morceau : son micro, ou le son du PC."""
+    volume: int = 100
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+    gone: bool = False  # supprimée du morceau, ou séparée
+
+
+@dataclass
 class Clip:
     """Un morceau de vidéo, ou un carton de texte si kind == "card"."""
     kind: str = "video"
@@ -31,7 +40,20 @@ class Clip:
     volume: int = 100  # son du morceau
     fade_in: float = 0.0
     fade_out: float = 0.0
-    detached: bool = False  # son séparé : il vit alors dans Project.music
+    detached: bool = False  # tout le son est séparé : il vit alors dans Project.music
+    sounds: dict = field(default_factory=dict)  # "mic", "system" -> Sound
+
+    def __post_init__(self):  # chaque morceau a ses réglages, même copié d'un autre
+        self.sounds = {k: Sound(**s) if isinstance(s, dict) else replace(s) for k, s in self.sounds.items()}
+
+    def sound(self, track):
+        return self.sounds.setdefault(track, Sound())
+
+    def level(self, track):
+        """(volume, fondu d'entrée, fondu de sortie) entendus : ceux du morceau et de la piste."""
+        s = self.sound(track)
+        return (self.volume * s.volume / 100, max(self.fade_in, s.fade_in),
+                max(self.fade_out, s.fade_out))
 
     @property
     def duration(self):
@@ -251,8 +273,11 @@ class Project:
         i, local = self.locate(t)
         c = self.clips[i]
         cut = c.start + local
-        self.clips[i:i + 1] = [replace(c, end=cut, fade_out=0.0),
-                               replace(c, start=cut, fade_in=0.0, transition="")]
+        left = replace(c, end=cut, fade_out=0.0)
+        right = replace(c, start=cut, fade_in=0.0, transition="")
+        for a, b in zip(left.sounds.values(), right.sounds.values(), strict=True):
+            a.fade_out = b.fade_in = 0.0
+        self.clips[i:i + 1] = [left, right]
 
     def delete_clip(self, i):
         begin = self.clip_start(i)
@@ -303,17 +328,34 @@ class Project:
         return at
 
     # ---- sons ----------------------------------------------------------
-    def detach_sound(self, i):
-        """Le son du morceau devient des blocs indépendants. Renvoie leur nombre."""
+    def hears(self, i, track):
+        """Le morceau i porte-t-il encore cette piste ("mic" ou "system") ?"""
+        if not 0 <= i < len(self.clips):
+            return False
         c = self.clips[i]
-        if c.kind != "video" or c.detached:
-            return 0
-        source, begin = self.sources[c.source], self.clip_start(i)
-        for track in source.tracks:
-            self.music.append(Music(source.path, begin, source.duration, c.duration, c.start, track,
-                                    c.source, c.volume, c.fade_in, c.fade_out))
-        c.detached = True
-        return len(source.tracks)
+        return c.kind == "video" and not c.detached and track in self.sources[c.source].tracks \
+            and not c.sound(track).gone
+
+    def loose_sound(self, i, track):
+        """Copie indépendante d'une piste du morceau i."""
+        c = self.clips[i]
+        source = self.sources[c.source]
+        volume, fade_in, fade_out = c.level(track)
+        return Music(source.path, self.clip_start(i), source.duration, c.duration, c.start, track,
+                     c.source, round(volume), fade_in, fade_out)
+
+    def remove_sound(self, i, track):
+        c = self.clips[i]
+        c.sound(track).gone = True
+        c.detached = not any(self.hears(i, t) for t in self.sources[c.source].tracks)
+
+    def detach_sound(self, i, track=None):
+        """Une piste du morceau, ou toutes, deviennent des blocs indépendants. Renvoie leur nombre."""
+        tracks = [t for t in ("mic", "system") if track in (None, t) and self.hears(i, t)]
+        self.music += [self.loose_sound(i, t) for t in tracks]
+        for t in tracks:
+            self.remove_sound(i, t)
+        return len(tracks)
 
     def split_sound(self, i, t):
         m = self.music[i]

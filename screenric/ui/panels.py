@@ -452,16 +452,21 @@ class SoundPage(Page):
 
     def load(self, item):
         super().load(item)
-        clip = not hasattr(item, "track")
+        kind, i = self.editor.timeline.selection
+        clip, tied = kind == "clip", kind in ("mic", "system")
         silent = clip and item.detached
-        self.title.setText("Morceau de vidéo" if clip else self.NAMES[item.track])
+        self.title.setText("Morceau de vidéo" if clip else
+                           {"mic": "Micro", "system": "Son du PC"}[kind] if tied else self.NAMES[item.track])
         for w in self.levels:
             w.setVisible(not silent)
-        self.detach.setVisible(clip and not silent)
-        self.transition.setVisible(clip and self.editor.timeline.selection[1] > 0)
+        self.detach.setText("Séparer ce son de la vidéo" if tied else "Séparer le son de la vidéo")
+        self.detach.setVisible(tied or clip and not silent)
+        self.transition.setVisible(clip and i > 0)
         self.note.setText(
-            "Le son de ce morceau est séparé : clique sur son bloc dans la timeline pour le modifier."
-            if silent else "" if clip else
+            "Le son de ce morceau est séparé ou supprimé. S'il est séparé, clique sur son bloc dans la "
+            "timeline pour le modifier." if silent else
+            "Ces réglages touchent le micro et le son du PC ensemble. Pour un seul, clique sur sa ligne "
+            "dans la timeline." if clip else
             "Place la tête de lecture puis « Couper » pour découper ce son, et supprime ce que tu ne "
             "gardes pas.")
 

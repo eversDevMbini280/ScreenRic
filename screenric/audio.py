@@ -176,9 +176,10 @@ def render(project, tracks, start, count):
             continue
         for name in ("mic", "system"):
             track = tracks.get((c.source, name))
-            if track is not None:
+            if track is not None and not c.sound(name).gone:
+                volume, fade_in, fade_out = c.level(name)
                 _add(out, track, a - start, round(c.start * RATE), b - a,
-                     mix[name] * (c.volume / 100) ** 2, c.fade_in, c.fade_out)
+                     mix[name] * (volume / 100) ** 2, fade_in, fade_out)
     end = round(project.duration * RATE)
     for m in project.music:
         track = tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))

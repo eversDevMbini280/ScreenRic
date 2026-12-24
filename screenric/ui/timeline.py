@@ -56,7 +56,7 @@ class Headers(QWidget):
 
 class Timeline(QWidget):
     seeked = Signal(float)
-    selected = Signal(object)  # ("clip" | "text" | "music" | "cut", index) ou None
+    selected = Signal(object)  # ("clip" | "text" | "music" | "cut" | "mic" | "system", index) ou None
     edited = Signal()
     zoomed = Signal(float, float)
     menu = Signal(QPoint)  # menu du bloc sélectionné
@@ -103,6 +103,10 @@ class Timeline(QWidget):
         begin = 0.0
         for i, c in enumerate(self.project.clips):
             yield "clip", i, QRectF(self.x(begin), y, c.duration * self.scale, h)
+            for track in ("mic", "system"):
+                if self.project.hears(i, track):
+                    top, high = row_top(track)
+                    yield track, i, QRectF(self.x(begin), top, c.duration * self.scale, high)
             begin += c.duration
         for kind, items in (("text", self.project.texts), ("music", self.project.music)):
             for i, t in enumerate(items):
@@ -130,17 +134,15 @@ class Timeline(QWidget):
             if (pos - c).manhattanLength() < 13:
                 return "cut", i, "button"
         for kind, i, r in reversed(list(self.items())):
+            if kind in ("mic", "system"):  # calé sur la vidéo : on le règle, on ne le glisse pas
+                if r.contains(pos):
+                    return kind, i, "sound"
+                continue
             if r.adjusted(-2, 0, 2, 0).contains(pos):
                 edge = min(EDGE, r.width() / 4)
                 zone = "left" if pos.x() < r.left() + edge else \
                     "right" if pos.x() > r.right() - edge else "body"
                 return kind, i, zone
-        for name in ("mic", "system"):  # le son encore attaché désigne son morceau
-            y, h = row_top(name)
-            if y <= pos.y() <= y + h and LEAD <= pos.x() <= self.x(self.project.duration):
-                i = self.project.locate(self.time(pos.x()))[0]
-                if i >= 0 and self.project.clips[i].kind == "video" and not self.project.clips[i].detached:
-                    return "clip", i, "sound"
         return None
 
     # ---- souris --------------------------------------------------------
@@ -330,13 +332,19 @@ class Timeline(QWidget):
                     p.drawImage(QRectF(x, r.top() + 2, w, r.height() - 4), image)
                 x += w
             p.restore()
-        for name, color in (("mic", theme.MIC), ("system", theme.SYSTEM)):
-            wave = self.waves.get((c.source, name))
-            if wave is not None and not c.detached:
-                y, h = row_top(name)
-                row = QRectF(r.left(), y, r.width(), h)
-                self._block(p, row, theme.SURFACE)
-                self._wave(p, row, view, wave, c.start, color, self.project.mix[name], c)
+
+    def _draw_sound(self, p, i, r, view, track, color):
+        self._block(p, r, theme.SURFACE)
+        c = self.project.clips[i]
+        if (wave := self.waves.get((c.source, track))) is not None:
+            self._wave(p, r, view, wave, c.start, color, self.project.mix[track],
+                       self.project.loose_sound(i, track))
+
+    def _draw_mic(self, p, i, r, view):
+        self._draw_sound(p, i, r, view, "mic", theme.MIC)
+
+    def _draw_system(self, p, i, r, view):
+        self._draw_sound(p, i, r, view, "system", theme.SYSTEM)
 
     def _wave(self, p, r, view, wave, offset, color, volume, item):
         p.setPen(QPen(QColor(color), 1))

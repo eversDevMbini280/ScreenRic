@@ -122,3 +122,24 @@ def test_duplicate_and_paste(project):
     assert project.texts[0].start == pytest.approx(9.0, abs=0.05)
     i = project.paste("text", project.texts[0], 1.0)
     assert project.texts[i].start == 1.0 and project.texts[0].start != 1.0
+
+
+def test_each_track_of_a_clip_has_its_own_level(project):
+    tracks = audio.prepare(project)
+
+    def loudness(frequency):
+        out = audio.render(project, tracks, audio.RATE, audio.RATE)[:, 0]
+        return abs(np.fft.rfft(out))[frequency]
+
+    voice, pc = loudness(440), loudness(1000)
+    project.clips[0].sound("mic").volume = 50
+    assert loudness(440) == pytest.approx(voice / 4, rel=0.05)
+    assert loudness(1000) == pytest.approx(pc, rel=0.05)
+    project.remove_sound(0, "system")
+    assert loudness(1000) < pc / 50
+    project.save()
+    again = type(project).open(project.folder)
+    assert again.clips[0].sound("mic").volume == 50 and not again.hears(0, "system")
+    again.split(2.0)
+    again.clips[0].sound("mic").volume = 10
+    assert again.clips[1].sound("mic").volume == 50
