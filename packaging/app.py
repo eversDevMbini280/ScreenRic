@@ -46,7 +46,7 @@ def self_test(folder):
         out = export(project, folder / "out.mp4", draw=titles.draw_png)
         info = ffmpeg.probe(out)
         print("export", info, file=log)
-        assert info["duration"] > 1.5
+        assert info["duration"] > 2
         ffmpeg.run("-ss", 1, "-i", out, "-frames:v", 1, folder / "video.png")
         window.grab().save(str(folder / "home.png"))
         window.open_project(work)

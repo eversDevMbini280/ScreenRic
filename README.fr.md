@@ -57,7 +57,12 @@ ScreenRic apparaît ensuite dans tes applications. Pour le retirer : `./install.
 
 Le montage et l'export utilisent le même code partout. **La capture y est expérimentale** : elle est
 écrite, mais n'a pas encore été essayée sur de vraies machines. Si tu en as une, ton retour est précieux.
-Il faut Python 3.10 ou plus récent.
+
+- Windows 10 ou 11 : [ScreenRic-Windows.exe](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Windows.exe). Si Windows prévient : « Informations complémentaires », puis « Exécuter quand même ».
+- Mac à puce Apple : [ScreenRic-Mac-Apple.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Apple.dmg). Puce Intel :
+  [ScreenRic-Mac-Intel.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Intel.dmg). L'ouvrir une fois, puis l'autoriser dans Réglages Système, Confidentialité et sécurité.
+
+Ou depuis le code, avec Python 3.10 ou plus récent :
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git

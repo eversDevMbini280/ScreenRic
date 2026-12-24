@@ -7,6 +7,7 @@
 import subprocess
 import sys
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -22,6 +23,7 @@ class AudioThread(threading.Thread):
     def __init__(self, name, path, stop):
         super().__init__(daemon=True)
         self.track, self.path, self.stop_event, self.error = name, path, stop, ""
+        self.began = None  # instant du premier son
 
     def run(self):
         try:
@@ -40,6 +42,7 @@ class AudioThread(threading.Thread):
                 w.setframerate(RATE)
                 while not self.stop_event.is_set():
                     data = recorder.record(numframes=RATE // 20)
+                    self.began = self.began or time.monotonic() - len(data) / RATE
                     w.writeframes((np.clip(data, -1, 1) * 32767).astype("<i2").tobytes())
         except Exception as e:  # noqa: BLE001 - remonté à l'interface
             self.error = str(e)
@@ -48,7 +51,7 @@ class AudioThread(threading.Thread):
 class GenericRecorder(QObject):
     started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
     choosing = Signal(object)
-    _muxed = Signal(str)
+    _muxed, _rolling = Signal(str), Signal(float)
     region = screen = None
     last_error = ""  # souci de son : l'image, elle, est gardée
 
@@ -57,6 +60,7 @@ class GenericRecorder(QObject):
         self.options, self.raw = options, Path(folder) / "raw"
         self.index, self.process, self.ending, self.busy = 0, None, False, False
         self._muxed.connect(self._segment_done)
+        self._rolling.connect(self._picture_started)
 
     def begin(self):
         # Laisse à la fenêtre principale le temps de se réduire.
@@ -103,13 +107,38 @@ class GenericRecorder(QObject):
         self.index += 1
         self.base = self.raw / f"segment_{self.index:03}"
         rate = BITRATES[self.options.quality]
-        args = [ffmpeg.exe(), "-hide_banner", "-loglevel", "error", "-y", *self._input(),
+        args = [ffmpeg.exe(), "-hide_banner", "-loglevel", "error", "-progress", "pipe:1",
+                "-stats_period", 0.1, "-y", *self._input(),
                 "-vf", self._crop() + "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264",
                 "-preset", "ultrafast", "-b:v", rate, "-g", 60, f"{self.base}.video.mkv"]
-        self.stop_event = threading.Event()
+        self.stop_event, self.threads, self.trouble = threading.Event(), [], []
+        self.process = subprocess.Popen(list(map(str, args)), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, **ffmpeg.FLAGS)
+        self.reader = threading.Thread(target=self._follow, args=(self.process, self.trouble), daemon=True)
+        self.reader.start()
+
+    def _follow(self, process, trouble):
+        """Guette la première image : FFmpeg met parfois plusieurs secondes à démarrer."""
+        rolling = False
+        for line in process.stdout:
+            key, equal, value = line.decode(errors="replace").strip().partition("=")
+            if not equal or " " in key:
+                trouble.append(key + equal + value)
+            elif key == "frame" and not rolling and value.strip().isdigit() and int(value) > 0:
+                rolling = True
+                self._rolling.emit(time.monotonic() - int(value) / 30)
+        if not rolling:
+            self._rolling.emit(0.0)
+
+    def _picture_started(self, began):
+        if self.busy or not self.process:
+            return  # déjà arrêté
+        if not began:  # FFmpeg s'est arrêté sans rien filmer
+            self.stop()
+            return
+        self.began = began
         self.threads = [AudioThread(n, Path(f"{self.base}.{n}.wav"), self.stop_event)
                         for n in self.options.tracks]
-        self.process = subprocess.Popen(list(map(str, args)), stdin=subprocess.PIPE, **ffmpeg.FLAGS)
         for t in self.threads:
             t.start()
         self.started.emit()
@@ -133,21 +162,32 @@ class GenericRecorder(QObject):
         try:
             self.stop_event.set()
             try:
-                self.process.communicate(b"q", timeout=15)
+                self.process.stdin.write(b"q")
+                self.process.stdin.close()
+            except OSError:
+                pass  # FFmpeg est déjà arrêté
+            try:
+                self.process.wait(15)
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+            self.reader.join(5)
             for t in self.threads:
                 t.join(5)
             self.last_error = next((t.error for t in self.threads if t.error), self.last_error)
             video = Path(f"{self.base}.video.mkv")
+            if not video.exists():
+                raise ffmpeg.FFmpegError("\n".join(self.trouble[-6:]))
             args, maps = ["-i", video], ["-map", "0:v"]
-            for i, t in enumerate(self.threads):
-                if t.error:  # une piste muette garde l'ordre des pistes intact
+            heard = self.threads or [None] * len(self.options.tracks)
+            for i, t in enumerate(heard):
+                if not t or t.error or not t.began:  # une piste muette garde l'ordre des pistes intact
                     args += ["-f", "lavfi", "-t", "0.1", "-i", f"anullsrc=r={RATE}"]
                 else:
-                    args += ["-i", t.path]
+                    args += ["-itsoffset", f"{max(0.0, t.began - self.began):.3f}", "-i", t.path]
                 maps += ["-map", f"{i + 1}:a"]
+            if heard:  # un silence remplit le temps passé avant le premier son
+                maps += ["-af", "aresample=async=1:first_pts=0"]
             ffmpeg.run(*args, *maps, "-c:v", "copy", "-c:a", "flac", f"{self.base}.mkv")
             video.unlink()
             for t in self.threads:

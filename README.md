@@ -102,7 +102,13 @@ ScreenRic then shows up in your applications. If a system package is missing, th
 command that installs it (for Ubuntu and Debian). To remove the app, run `./install.sh --remove`; your
 videos stay where they are.
 
-**Windows and macOS** (experimental, Python 3.10 or newer)
+**Windows and macOS** (test versions)
+
+- Windows 10 or 11: [ScreenRic-Windows.exe](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Windows.exe). If Windows warns you, click "More info", then "Run anyway".
+- Mac with an Apple chip: [ScreenRic-Mac-Apple.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Apple.dmg). With an Intel chip:
+  [ScreenRic-Mac-Intel.dmg](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Mac-Intel.dmg). Open it once, then allow it in System Settings, Privacy & Security.
+
+Or from the source, with Python 3.10 or newer:
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git

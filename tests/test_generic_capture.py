@@ -2,8 +2,9 @@
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QRect, QTimer
 from PySide6.QtWidgets import QApplication
 
 from screenric import ffmpeg
@@ -16,6 +17,14 @@ class Screen:
 
     def devicePixelRatio(self):
         return 1.5
+
+
+def wait(app, done):
+    limit = time.monotonic() + 20
+    while not done() and time.monotonic() < limit:
+        app.processEvents()
+        time.sleep(0.01)
+    assert done()
 
 
 @pytest.fixture
@@ -51,14 +60,42 @@ def test_a_missing_microphone_does_not_stop_the_video(tmp_path, monkeypatch):
     seen = []
     rec.paused.connect(lambda: seen.append("pause"))
     rec.finished.connect(lambda: seen.append("fin"))
+    rec.started.connect(lambda: QTimer.singleShot(600, rec.pause))
     rec.resume()
-    time.sleep(1)
-    rec.pause()
-    limit = time.monotonic() + 20
-    while not seen and time.monotonic() < limit:
-        app.processEvents()
-        time.sleep(0.02)
+    wait(app, lambda: seen)
     assert seen == ["pause"] and rec.last_error == "aucun micro"
     rec.stop()
     assert seen == ["pause", "fin"]
     assert ffmpeg.probe(next(rec.raw.glob("segment_*.mkv")))["duration"] > 0.2
+
+
+def test_a_late_sound_stays_in_time_with_the_picture(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    rec = generic.GenericRecorder(Options(system=False), tmp_path)
+    monkeypatch.setattr(rec, "_input", lambda: ["-re", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30"])
+
+    def late(self):  # un micro qui met une demi-seconde à s'ouvrir, puis donne un son fort
+        time.sleep(0.5)
+        self.began = time.monotonic()
+        ffmpeg.run("-f", "lavfi", "-i", "sine=r=48000:d=1", "-ac", 1, self.path)
+    monkeypatch.setattr(generic.AudioThread, "run", late)
+    ended = []
+    rec.finished.connect(lambda: ended.append(True))
+    rec.started.connect(lambda: QTimer.singleShot(1500, rec.stop))
+    rec.resume()
+    wait(app, lambda: ended)
+    sound = np.frombuffer(ffmpeg.run("-i", next(rec.raw.glob("segment_*.mkv")), "-map", "0:a", "-ar", 48000, "-f", "s16le", "-"),
+                          np.int16)
+    first = np.argmax(np.abs(sound) > 500) / 48000
+    assert 0.45 < first < 1.0
+
+
+def test_a_refused_screen_is_reported(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    rec = generic.GenericRecorder(Options(system=False), tmp_path)
+    monkeypatch.setattr(rec, "_input", lambda: ["-i", str(tmp_path / "absent.mkv")])
+    errors = []
+    rec.failed.connect(errors.append)
+    rec.resume()
+    wait(app, lambda: errors)
+    assert "absent.mkv" in errors[0]
