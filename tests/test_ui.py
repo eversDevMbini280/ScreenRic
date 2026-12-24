@@ -308,3 +308,47 @@ def test_title_bar_drags_and_edges_resize_the_window():
     QTest.mousePress(corner, Qt.LeftButton)
     assert asked == ["move", Qt.RightEdge | Qt.BottomEdge]
     window.close()
+
+
+def test_signature_is_woven_into_the_background():
+    import base64
+
+    from screenric import signature
+    from screenric.ui.main import MainWindow
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    assert signature.AUTHOR == "MUPUNU InformatiX"
+    assert signature.COLORS[0].upper() == "#FF5B3E" and len(signature.COLORS) == 11
+    other = bytearray(base64.b85decode(signature.SEAL))
+    other[1] ^= 1  # un autre nom donne d'autres couleurs, sans rien casser
+    name, colors = signature.read(base64.b85encode(bytes(other)))
+    assert name != signature.AUTHOR and colors != signature.COLORS and len(colors) == 11
+    window = MainWindow()
+    window.show()
+    assert window.shell.credit.text() == "Développé par MUPUNU InformatiX"
+    window.close()
+
+
+def test_splash_opens_the_app_and_a_click_skips_it():
+    from screenric.ui.splash import Splash
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    opened = []
+    for skip in (False, True):
+        splash = Splash(0.1)
+        splash.done.connect(lambda: opened.append(1))
+        splash.play()
+        if skip:
+            QTest.mousePress(splash, Qt.LeftButton)
+        wait(lambda s=splash: not s.isVisible())
+    assert opened == [1, 1]
+
+
+def test_five_presses_on_the_logo_show_the_signature():
+    from screenric.ui.home import Home, Mark
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    home = Home()
+    home.show()
+    mark = home.findChild(Mark)
+    for _ in range(5):
+        QTest.mousePress(mark, Qt.LeftButton)
+    assert mark.splash.isVisible()
+    mark.splash.close()

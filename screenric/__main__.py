@@ -29,7 +29,7 @@ def main():
     from PySide6.QtWidgets import QApplication
 
     from .ui import theme
-    from .ui.main import MainWindow
+    from .ui.splash import Splash
 
     app = QApplication(sys.argv)
     app.setApplicationName("ScreenRic")
@@ -38,8 +38,14 @@ def main():
     app.setStyleSheet(theme.QSS)
     app.setWindowIcon(QIcon(theme.logo(256)))
     app.setQuitOnLastWindowClosed(False)
+    splash = Splash()
+    splash.show()
+    app.processEvents()  # s'affiche tout de suite, le reste se charge derrière
+
+    from .ui.main import MainWindow
     window = MainWindow()
-    window.show()
+    splash.done.connect(window.show)
+    splash.play()
     return app.exec()
 
 

@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Enregistreur d'écran léger avec montage intégré : micro, son du PC, webcam, titres, voix améliorée."
 readme = "README.md"
 license = "MIT"
+authors = [{ name = "MUPUNU InformatiX" }]
 requires-python = ">=3.10"
 dependencies = [
   "PySide6>=6.8",

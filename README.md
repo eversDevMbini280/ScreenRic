@@ -104,4 +104,5 @@ Le [guide de contribution](CONTRIBUTING.md) explique comment démarrer.
 [Qt pour Python](https://doc.qt.io/qtforpython/), [FFmpeg](https://ffmpeg.org/),
 [GStreamer](https://gstreamer.freedesktop.org/) et [PipeWire](https://pipewire.org/).
 
-Licence [MIT](LICENSE).
+Développé par **MUPUNU InformatiX**. Licence [MIT](LICENSE) : tu peux tout modifier, en gardant la
+mention de copyright.

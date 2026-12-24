@@ -15,6 +15,7 @@ from . import theme
 from .editor import button, folder_of
 from .glass import Backdrop, Glass, RecordButton, Tile, frost
 from .panels import label
+from .splash import Splash
 
 RESERVE = 1_000_000_000  # espace disque toujours laissé libre
 SOURCES = (("mic", "mic", "Mon micro", True),
@@ -113,6 +114,18 @@ class Library(QListWidget):
         return super().eventFilter(watched, e)
 
 
+class Mark(QLabel):
+    """Le logo de l'accueil."""
+    presses = 0
+
+    def mousePressEvent(self, _e):
+        self.presses += 1
+        if self.presses == 5:
+            self.presses = 0
+            self.splash = Splash(1.6)
+            self.splash.play(self.window())
+
+
 class Home(Backdrop):
     open_clicked, trash_clicked = Signal(), Signal()
 
@@ -120,7 +133,7 @@ class Home(Backdrop):
         super().__init__()
         self.settings = QSettings("ScreenRic", "ScreenRic")
         row = QHBoxLayout(self)
-        row.setContentsMargins(24, 14, 24, 22)
+        row.setContentsMargins(24, 14, 24, 26)
         row.setSpacing(24)
         row.addWidget(self._studio())
         row.addLayout(self._videos(), 1)
@@ -134,7 +147,7 @@ class Home(Backdrop):
         box.setSpacing(0)
         brand = QHBoxLayout()
         brand.setSpacing(12)
-        mark = QLabel()
+        mark = Mark()
         picture = theme.logo(80)
         picture.setDevicePixelRatio(2)
         mark.setPixmap(picture)

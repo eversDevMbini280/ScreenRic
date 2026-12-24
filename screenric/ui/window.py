@@ -3,10 +3,10 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ..signature import AUTHOR
 from . import theme
 from .glass import Backdrop
 
-MAKER = "Mokuno Informatics"
 RADIUS = 14
 HEAD, CARD = 42, 10  # hauteur de la barre, arrondi de la carte posée dessous
 
@@ -71,7 +71,7 @@ class TitleBar(QWidget):
     def __init__(self, window):
         super().__init__()
         self.setFixedHeight(HEAD)
-        name, maker = QLabel("ScreenRic"), QLabel(f"par {MAKER}")
+        name, maker = QLabel("ScreenRic"), QLabel(f"par {AUTHOR}")
         name.setStyleSheet("font-size: 14px; font-weight: 600;")
         maker.setStyleSheet("color: #E6FFFFFF; font-size: 12px;")
         mark = QLabel()
@@ -154,6 +154,9 @@ class Shell(Backdrop):
         box.setSpacing(0)
         box.addWidget(self.bar)
         box.addWidget(stack, 1)
+        self.credit = QLabel(f"Développé par {AUTHOR}", self, alignment=Qt.AlignCenter)
+        self.credit.setStyleSheet("color: #A6FFFFFF; font-size: 11px;")
+        self.credit.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.grips = [Grip(self, edges) for edges in Grip.CURSORS]
         stack.currentChanged.connect(self._page)
         window.installEventFilter(self)
@@ -176,6 +179,8 @@ class Shell(Backdrop):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self.credit.setGeometry(0, self.height() - 21, self.width(), 18)  # dans la marge des pages
+        self.credit.raise_()
         for g in self.grips:
             g.place(self.width(), self.height())
 

@@ -145,6 +145,11 @@ def icon(name, color=TEXT, size=20):
     return result
 
 
+# Couleur, x, y, largeur, hauteur, rayon, sur une grille de 128.
+LOGO = (("#1D2026", 4, 4, 120, 120, 28), ("#FF5B3E", 26, 34, 50, 60, 14),
+        ("#F0B64A", 84, 34, 18, 26, 7), ("#45BFAE", 84, 68, 18, 26, 7))
+
+
 def logo(size=128):
     """Le logo garde ses propres couleurs, quel que soit le thème."""
     pix = QPixmap(size, size)
@@ -153,8 +158,7 @@ def logo(size=128):
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
     s = size / 128
-    for color, x, y, w, h, r in (("#1D2026", 4, 4, 120, 120, 28), ("#FF5B3E", 26, 34, 50, 60, 14),
-                                 ("#F0B64A", 84, 34, 18, 26, 7), ("#45BFAE", 84, 68, 18, 26, 7)):
+    for color, x, y, w, h, r in LOGO:
         p.setBrush(QColor(color))
         p.drawRoundedRect(QRectF(x * s, y * s, w * s, h * s), r * s, r * s)
     p.end()

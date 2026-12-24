@@ -12,16 +12,17 @@ from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter, QPainterPat
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+from ..signature import COLORS
 from . import theme
 
 LIGHTS = (  # position et rayon relatifs, couleur, intensité
-    (0.02, 0.05, 0.60, "#FF5B3E", 150), (0.42, -0.10, 0.50, "#F0338F", 135),
-    (0.98, 0.10, 0.55, "#6A3DFF", 170), (0.85, 1.05, 0.55, "#1E7BFF", 130),
-    (0.15, 1.10, 0.50, "#B02BD9", 130))
+    (0.02, 0.05, 0.60, COLORS[0], 150), (0.42, -0.10, 0.50, COLORS[1], 135),
+    (0.98, 0.10, 0.55, COLORS[2], 170), (0.85, 1.05, 0.55, COLORS[3], 130),
+    (0.15, 1.10, 0.50, COLORS[4], 130))
 # Les trois formes du logo, en grand : x, y, largeur, hauteur (relatifs à la hauteur), couleurs.
-SHAPES = ((0.02, 0.30, 0.56, 0.66, "#FF7A4D", "#F0338F"),
-          (0.68, 0.30, 0.20, 0.29, "#FFD36B", "#FF8A3D"),
-          (0.68, 0.67, 0.20, 0.29, "#5FF0D6", "#1E9BFF"))
+SHAPES = ((0.02, 0.30, 0.56, 0.66, COLORS[5], COLORS[6]),
+          (0.68, 0.30, 0.20, 0.29, COLORS[7], COLORS[8]),
+          (0.68, 0.67, 0.20, 0.29, COLORS[9], COLORS[10]))
 
 
 @lru_cache(maxsize=6)
