@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.claude/
+.idea/
+.vscode/
+.specify/*
+!.specify/memory/
+.specify/memory/.*

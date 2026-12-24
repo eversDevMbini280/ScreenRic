@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenric"
+version = "0.1.0"
+description = "Enregistreur d'écran léger avec montage intégré : micro, son du PC, webcam, titres, voix améliorée."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+  "PySide6>=6.8",
+  "imageio-ffmpeg>=0.6",
+  "numpy>=1.26",
+  "soundcard>=0.4.3; sys_platform != 'linux'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.gui-scripts]
+screenric = "screenric.__main__:main"
+
+[tool.setuptools]
+packages = ["screenric", "screenric.capture", "screenric.ui"]
+
+[tool.setuptools.package-data]
+"screenric.ui" = ["*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

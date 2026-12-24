@@ -1,0 +1,239 @@
+"""Modèle d'un projet : sources, morceaux, textes et sons. Aucune dépendance à Qt."""
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import ffmpeg
+
+MIN_CLIP = 0.1  # secondes
+
+
+@dataclass
+class Source:
+    path: str
+    duration: float
+    width: int
+    height: int
+    tracks: list = field(default_factory=list)  # ordre des pistes audio : "mic", "system"
+
+
+@dataclass
+class Clip:
+    """Un morceau de vidéo, ou un carton de texte si kind == "card"."""
+    kind: str = "video"
+    source: int = 0
+    start: float = 0.0
+    end: float = 0.0
+    text: str = ""
+
+    @property
+    def duration(self):
+        return self.end - self.start
+
+
+@dataclass
+class Text:
+    text: str
+    start: float
+    duration: float = 3.0
+    position: str = "bottom"  # top | center | bottom
+    size: int = 6  # % de la hauteur de l'image
+
+
+@dataclass
+class Music:
+    path: str
+    start: float
+    length: float  # durée du fichier
+    duration: float  # durée utilisée
+
+
+DEFAULT_MIX = {"mic": 100, "system": 80, "music": 35}
+DEFAULT_VOICE = {"enabled": False, "noise": 50, "clarity": 50, "level": 60}
+
+
+class Project:
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.sources, self.clips, self.texts, self.music = [], [], [], []
+        self.mix = dict(DEFAULT_MIX)
+        self.voice = dict(DEFAULT_VOICE)
+        self._undo, self._redo = [], []
+
+    # ---- fichier -------------------------------------------------------
+    def state(self):
+        return {"sources": [asdict(s) for s in self.sources],
+                "clips": [asdict(c) for c in self.clips],
+                "texts": [asdict(t) for t in self.texts],
+                "music": [asdict(m) for m in self.music],
+                "mix": dict(self.mix), "voice": dict(self.voice)}
+
+    def restore(self, d):
+        self.sources = [Source(**s) for s in d["sources"]]
+        self.clips = [Clip(**c) for c in d["clips"]]
+        self.texts = [Text(**t) for t in d["texts"]]
+        self.music = [Music(**m) for m in d["music"]]
+        self.mix = {**DEFAULT_MIX, **d["mix"]}
+        self.voice = {**DEFAULT_VOICE, **d["voice"]}
+
+    def save(self):
+        tmp = self.folder / "project.json.tmp"
+        tmp.write_text(json.dumps({"version": 1, **self.state()}, ensure_ascii=False, indent=1),
+                       encoding="utf-8")
+        os.replace(tmp, self.folder / "project.json")
+
+    @classmethod
+    def open(cls, folder):
+        """Ouvre un projet, ou le reconstruit à partir des enregistrements bruts."""
+        p = cls(folder)
+        saved = p.folder / "project.json"
+        if saved.exists():
+            p.restore(json.loads(saved.read_text(encoding="utf-8")))
+            return p
+        meta = p.folder / "recording.json"
+        tracks = json.loads(meta.read_text(encoding="utf-8"))["tracks"] if meta.exists() else []
+        for f in sorted((p.folder / "raw").glob("segment_*.mkv")):
+            p.add_source(f, tracks)
+        if not p.clips:
+            raise ValueError("Aucune image n'a été enregistrée.")
+        p.save()
+        return p
+
+    def path(self, relative):
+        """Chemin absolu : les fichiers du projet sont stockés en relatif."""
+        return self.folder / relative
+
+    def _store(self, path):
+        path = Path(path)
+        return path.relative_to(self.folder).as_posix() if path.is_relative_to(self.folder) else str(path)
+
+    def add_source(self, path, tracks=None):
+        info = ffmpeg.probe(path)
+        if not info["width"] or info["duration"] < MIN_CLIP:
+            return False
+        tracks = list(tracks or [])[:info["audio"]]
+        if not tracks and info["audio"]:
+            tracks = ["system"]
+        self.sources.append(Source(self._store(path), info["duration"], info["width"],
+                                   info["height"], tracks))
+        self.clips.append(Clip("video", len(self.sources) - 1, 0.0, info["duration"]))
+        return True
+
+    def add_music(self, path, at):
+        info = ffmpeg.probe(path)
+        if not info["audio"] or info["duration"] < MIN_CLIP:
+            raise ValueError("Ce fichier ne contient pas de son lisible.")
+        room = max(1.0, self.duration - at)
+        self.music.append(Music(self._store(path), at, info["duration"], min(room, info["duration"])))
+
+    # ---- annulation ----------------------------------------------------
+    def checkpoint(self):
+        """À appeler avant chaque modification."""
+        self._undo.append(self.state())
+        del self._undo[:-100]
+        self._redo.clear()
+
+    def undo(self):
+        return self._travel(self._undo, self._redo)
+
+    def redo(self):
+        return self._travel(self._redo, self._undo)
+
+    def _travel(self, origin, target):
+        if not origin:
+            return False
+        target.append(self.state())
+        self.restore(origin.pop())
+        return True
+
+    # ---- timeline ------------------------------------------------------
+    @property
+    def duration(self):
+        return sum(c.duration for c in self.clips)
+
+    @property
+    def size(self):
+        """Dimensions de référence : celles de la première source."""
+        if not self.sources:
+            return 1280, 720
+        s = self.sources[self.clips[0].source if self.clips[0].kind == "video" else 0] \
+            if self.clips else self.sources[0]
+        return s.width & ~1, s.height & ~1
+
+    def clip_start(self, index):
+        return sum(c.duration for c in self.clips[:index])
+
+    def locate(self, t):
+        """(index, temps dans le morceau) à l'instant t de la timeline."""
+        begin = 0.0
+        for i, c in enumerate(self.clips):
+            if t < begin + c.duration:
+                return i, max(0.0, t - begin)
+            begin += c.duration
+        return (len(self.clips) - 1, self.clips[-1].duration) if self.clips else (-1, 0.0)
+
+    def _shift_texts(self, start, end):
+        """La portion [start, end] disparaît de la timeline."""
+        kept = []
+        for t in self.texts:
+            if t.start >= end:
+                t.start -= end - start
+            elif t.start >= start:
+                if t.start + t.duration <= end:
+                    continue
+                t.duration -= end - t.start
+                t.start = start
+            kept.append(t)
+        self.texts = kept
+
+    def can_split(self, t):
+        i, local = self.locate(t)
+        return i >= 0 and MIN_CLIP <= local <= self.clips[i].duration - MIN_CLIP
+
+    def split(self, t):
+        i, local = self.locate(t)
+        c = self.clips[i]
+        cut = c.start + local
+        self.clips[i:i + 1] = [Clip(c.kind, c.source, c.start, cut, c.text),
+                               Clip(c.kind, c.source, cut, c.end, c.text)]
+
+    def delete_clip(self, i):
+        begin = self.clip_start(i)
+        self._shift_texts(begin, begin + self.clips[i].duration)
+        del self.clips[i]
+
+    def trim(self, i, start=None, end=None):
+        c = self.clips[i]
+        begin = self.clip_start(i)
+        limit = self.sources[c.source].duration if c.kind == "video" else 60.0
+        if start is not None:
+            new = min(max(0.0, start), c.end - MIN_CLIP)
+            if new > c.start:
+                self._shift_texts(begin, begin + new - c.start)
+            c.start = new
+        if end is not None:
+            new = max(min(limit, end), c.start + MIN_CLIP)
+            if new < c.end:
+                self._shift_texts(begin + new - c.start, begin + c.duration)
+            c.end = new
+
+    def move_clip(self, i, j):
+        self.clips.insert(j, self.clips.pop(i))
+
+    def insert_card(self, t, text, duration=2.5):
+        """Insère un carton à l'instant t, en coupant le morceau si besoin."""
+        i, local = self.locate(t)
+        if i < 0:
+            at = 0
+        elif self.can_split(t):
+            self.split(t)
+            at = i + 1
+        else:
+            at = i + (local > self.clips[i].duration / 2)
+        begin = self.clip_start(at)
+        for item in self.texts:
+            if item.start >= begin:
+                item.start += duration
+        self.clips.insert(at, Clip("card", 0, 0.0, duration, text))
+        return at

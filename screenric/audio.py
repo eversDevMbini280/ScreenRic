@@ -1,0 +1,177 @@
+"""Décodage, amélioration de la voix et mixage.
+
+Le même mixeur sert à l'aperçu et à l'export : ce qu'on entend est ce qu'on obtient.
+"""
+import hashlib
+import json
+import os
+import wave
+
+import numpy as np
+
+from . import ffmpeg
+
+RATE = 48000
+FADE = 240  # 5 ms, évite les « clics » aux coupes
+
+
+def noise_floor(track):
+    """Niveau du bruit de fond en dB : le passage le plus calme (hors silence numérique)."""
+    size = RATE // 10
+    levels = []
+    step = max(1, len(track) // size // 3000)  # 3000 mesures suffisent, même sur 2 h
+    for i in range(0, len(track) // size, step):
+        block = np.asarray(track[i * size:(i + 1) * size], np.float32) / 32768
+        rms = float(np.sqrt(np.mean(block ** 2)))
+        if rms > 1e-5:
+            levels.append(rms)
+    return 20 * float(np.log10(np.percentile(levels, 10))) if levels else -80.0
+
+
+def voice_filter(v, floor):
+    """Chaîne FFmpeg pour la voix. Chaque réglage va de 0 à 100 ; `floor` : bruit mesuré (dB)."""
+    chain, gate = ["highpass=f=80"], ""
+    if v["noise"]:
+        # Au-delà de -35 dB, ce qu'on prend pour du bruit est sans doute de la voix.
+        reduction, floor = v["noise"] * 0.3, min(max(floor, -75), -35)
+        chain.append(f"afftdn=nr={max(reduction, 0.1):.1f}:nf={floor + 4:.1f}")
+        gate = (f"agate=threshold={10 ** ((floor - reduction / 2 + 8) / 20):.6f}:ratio=2:"
+                f"range={10 ** (-reduction / 40):.3f}:attack=5:release=250:knee=4")
+    if v["clarity"]:
+        k = v["clarity"] / 100
+        chain += [f"equalizer=f=280:t=o:w=1.2:g={-4 * k:.1f}",
+                  f"equalizer=f=3500:t=o:w=1.6:g={6 * k:.1f}"]
+    if gate:
+        chain.append(gate)
+    chain += ["acompressor=threshold=0.1:ratio=3:attack=8:release=150",
+              f"loudnorm=I={-26 + v['level'] * 0.14:.1f}:TP=-1.5:LRA=7"]
+    return ",".join(chain)
+
+
+def _decode(path, stream, channels, target, extra=""):
+    if target.exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    # first_pts=0 : garde le silence initial si la piste démarre après l'image.
+    chain = "aresample=async=1:first_pts=0" + (f",{extra}" if extra else "")
+    try:
+        ffmpeg.run("-i", path, "-map", f"0:a:{stream}", "-af", chain, "-ac", channels,
+                   "-ar", RATE, "-f", "s16le", tmp)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def prepare(project):
+    """Décode ce qui manque et renvoie les pistes prêtes à mixer. Appel bloquant."""
+    cache = project.folder / "cache"
+    tracks, used = {}, set()
+    voice = project.voice
+    tag = hashlib.md5(json.dumps(voice, sort_keys=True).encode()).hexdigest()[:8]
+    for i, source in enumerate(project.sources):
+        for stream, name in enumerate(source.tracks):
+            channels = 1 if name == "mic" else 2
+            target = cache / f"s{i}_{name}.raw"
+            _decode(project.path(source.path), stream, channels, target)
+            track = _open(target, channels)
+            if name == "mic" and voice["enabled"] and len(track):
+                target = cache / f"s{i}_mic_{tag}.raw"
+                if not target.exists():
+                    _decode(project.path(source.path), stream, channels, target,
+                            voice_filter(voice, noise_floor(track)))
+                track = _open(target, channels)
+                used.add(target.name)
+            tracks[(i, name)] = track
+    for m in project.music:
+        key = hashlib.md5(m.path.encode()).hexdigest()[:10]
+        target = cache / f"m_{key}.raw"
+        _decode(project.path(m.path), 0, 2, target)
+        tracks[("music", m.path)] = _open(target, 2)
+    # Les anciens essais de réglage de voix prendraient vite beaucoup de place.
+    for old in cache.glob("s*_mic_*.raw"):
+        if old.name not in used:
+            try:
+                old.unlink()
+            except OSError:  # encore ouvert par l'aperçu sous Windows
+                pass
+    return tracks
+
+
+def _open(path, channels):
+    if path.stat().st_size < 2 * channels:
+        return np.zeros((0, channels), np.int16)
+    return np.memmap(path, np.int16, "r").reshape(-1, channels)
+
+
+def peaks(track, count):
+    """Amplitude (0 à 1) de `count` tranches, pour dessiner la forme d'onde."""
+    if not len(track) or count < 1:
+        return np.zeros(max(count, 0))
+    step = max(1, len(track) // count)
+    # Un échantillon sur 16 suffit à l'œil et ménage le disque.
+    thin = np.asarray(track[:step * count:max(1, min(16, step // 8))], np.int32)
+    thin = np.abs(thin).max(axis=1)
+    size = max(1, len(thin) // count)
+    thin = thin[:len(thin) // size * size].reshape(-1, size).max(axis=1)
+    out = np.zeros(count)
+    out[:min(count, len(thin))] = thin[:count] / 32768
+    return out
+
+
+def _add(out, track, at, first, length, gain):
+    """Ajoute track[first:first+length] à la position `at` de out."""
+    skip = max(0, -at)
+    a, b = first + skip, min(first + length, first + len(out) - at, len(track))
+    if b <= a or not gain:
+        return
+    data = np.asarray(track[a:b], np.float32) / 32768 * gain
+    if length > 2 * FADE:
+        pos = np.arange(a - first, b - first, dtype=np.float32)
+        data *= np.clip(np.minimum(pos, length - pos) / FADE, 0, 1)[:, None]
+    out[at + skip:at + skip + len(data)] += data
+
+
+def render(project, tracks, start, count):
+    """Mixe `count` échantillons stéréo à partir de l'échantillon `start`."""
+    out = np.zeros((count, 2), np.float32)
+    mix = {k: (v / 100) ** 2 for k, v in project.mix.items()}
+    begin = 0.0
+    for c in project.clips:
+        a, b = round(begin * RATE), round((begin + c.duration) * RATE)
+        begin += c.duration
+        if c.kind != "video" or b <= start or a >= start + count:
+            continue
+        for name in ("mic", "system"):
+            track = tracks.get((c.source, name))
+            if track is not None:
+                _add(out, track, a - start, round(c.start * RATE), b - a, mix[name])
+    end = round(project.duration * RATE)
+    for m in project.music:
+        track = tracks.get(("music", m.path))
+        a = round(m.start * RATE)
+        n = min(round(m.duration * RATE), end - a)
+        if track is None or n <= 0 or a >= start + count or a + n <= start:
+            continue
+        part = np.zeros_like(out)
+        _add(part, track, a - start, 0, n, mix["music"])
+        pos = np.arange(start - a, start - a + count, dtype=np.float32)
+        out += part * np.clip(np.minimum(pos, n - pos) / RATE, 0, 1)[:, None]  # fondu de 1 s
+    # Limiteur doux : transparent sous 0,8, jamais de saturation au-dessus.
+    loud = np.abs(out) > 0.8
+    out[loud] = np.sign(out[loud]) * (0.8 + 0.2 * np.tanh((np.abs(out[loud]) - 0.8) / 0.2))
+    return out
+
+
+def to_pcm(samples):
+    return (np.clip(samples, -1, 1) * 32767).astype(np.int16)
+
+
+def write_wav(project, tracks, path):
+    total = round(project.duration * RATE)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        for start in range(0, total, RATE * 5):
+            w.writeframes(to_pcm(render(project, tracks, start, min(RATE * 5, total - start))).tobytes())

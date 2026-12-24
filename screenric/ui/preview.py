@@ -1,0 +1,202 @@
+"""Aperçu : lecture synchronisée de la timeline."""
+import time
+
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtMultimedia import (QAudio, QAudioFormat, QAudioSink, QMediaDevices, QMediaPlayer,
+                                  QVideoSink)
+from PySide6.QtWidgets import QSizePolicy, QWidget
+
+from .. import audio, titles
+
+
+class Player(QObject):
+    """Horloge de lecture. Le son est mixé en direct, l'image suit."""
+    moved, state_changed, frame = Signal(float), Signal(bool), Signal()
+
+    def __init__(self, project):
+        super().__init__()
+        self.project, self.tracks = project, {}
+        self.position, self.playing = 0.0, False
+        self.videos, self.images = {}, {}
+        self.sink = self.pipe = None
+        self.timer = QTimer(self, interval=15, timerType=Qt.PreciseTimer)
+        self.timer.timeout.connect(self._tick)
+
+    # ---- son -----------------------------------------------------------
+    def _open_sink(self):
+        device = QMediaDevices.defaultAudioOutput()
+        if device.isNull():
+            return
+        fmt = QAudioFormat()
+        fmt.setSampleRate(audio.RATE)
+        fmt.setChannelCount(2)
+        fmt.setSampleFormat(QAudioFormat.Int16)
+        self.sink = QAudioSink(device, fmt)
+        self.sink.setBufferSize(audio.RATE * 4 // 5)  # 200 ms
+        self.pipe = self.sink.start()
+        self.written = round(self.position * audio.RATE)
+
+    def _close_sink(self):
+        if self.sink:
+            self.sink.reset()
+            self.sink.deleteLater()
+        self.sink = self.pipe = None
+
+    def _feed(self):
+        free = self.sink.bytesFree() // 4
+        if free >= 480:
+            block = audio.render(self.project, self.tracks, self.written, free)
+            self.pipe.write(audio.to_pcm(block).tobytes())
+            self.written += free
+        heard = self.written - (self.sink.bufferSize() - self.sink.bytesFree()) // 4
+        return heard / audio.RATE
+
+    # ---- commandes -----------------------------------------------------
+    def play(self):
+        if self.playing or not self.project.clips:
+            return
+        if self.position >= self.project.duration - 0.05:
+            self.position = 0.0
+        self.playing, self.last = True, time.perf_counter()
+        self.corrected = 0.0
+        self._open_sink()
+        self.timer.start()
+        self._show(True)
+        self.state_changed.emit(True)
+
+    def pause(self):
+        if not self.playing:
+            return
+        self.playing = False
+        self.timer.stop()
+        self._close_sink()
+        for v in self.videos.values():
+            v.pause()
+        self.state_changed.emit(False)
+
+    def toggle(self):
+        self.pause() if self.playing else self.play()
+
+    def seek(self, t):
+        self.position = max(0.0, min(t, self.project.duration))
+        if self.playing:
+            self._close_sink()
+            self._open_sink()
+            self.last = time.perf_counter()
+        self._show(True)
+        self.moved.emit(self.position)
+
+    def refresh(self):
+        """Le montage a changé."""
+        self.seek(self.position)
+
+    def close(self):
+        self.pause()
+        for v in self.videos.values():
+            v.stop()
+            v.setSource(QUrl())
+        self.videos.clear()
+
+    # ---- image ---------------------------------------------------------
+    def _video(self, index):
+        if index not in self.videos:
+            v = QMediaPlayer(self)
+            v.screen_sink = QVideoSink(v)
+            v.setVideoSink(v.screen_sink)
+            v.screen_sink.videoFrameChanged.connect(lambda f, i=index: self._frame(i, f))
+            v.setSource(QUrl.fromLocalFile(str(self.project.path(self.project.sources[index].path))))
+            v.pause()
+            v.mediaStatusChanged.connect(lambda s, v=v: self._loaded(v, s))
+            self.videos[index] = v
+        return self.videos[index]
+
+    def _loaded(self, video, status):
+        # Une position demandée avant la fin du chargement est perdue : on la redemande.
+        if status == QMediaPlayer.LoadedMedia:
+            self._show(True)
+
+    def _frame(self, index, frame):
+        if frame.isValid():
+            self.images[index] = frame.toImage()
+            self.frame.emit()
+
+    def current(self):
+        i, local = self.project.locate(self.position)
+        return (self.project.clips[i], local) if i >= 0 else (None, 0.0)
+
+    def _show(self, force=False):
+        clip, local = self.current()
+        active = None
+        if clip and clip.kind == "video":
+            active = self._video(clip.source)
+            wanted = clip.start + local
+            gap = abs(active.position() / 1000 - wanted)
+            now = time.perf_counter()
+            if force or (gap > 0.15 and now - self.corrected > 0.6):
+                active.setPosition(round(wanted * 1000))
+                self.corrected = now
+            if self.playing and active.playbackState() != QMediaPlayer.PlayingState:
+                active.play()
+        for v in self.videos.values():
+            if v is not active and v.playbackState() == QMediaPlayer.PlayingState:
+                v.pause()
+        self.frame.emit()
+
+    corrected = 0.0
+
+    def _tick(self):
+        now = time.perf_counter()
+        before = self.current()[0]
+        self.position += now - self.last
+        self.last = now
+        if self.sink:
+            if self.sink.error() != QAudio.NoError and self.sink.state() == QAudio.StoppedState:
+                self._close_sink()  # sortie audio débranchée : l'image continue
+            else:
+                error = self._feed() - self.position
+                self.position += error if abs(error) > 0.15 else error * 0.05
+        if self.position >= self.project.duration:
+            self.position = self.project.duration
+            self.pause()
+        else:
+            after = self.current()[0]
+            jump = after is not before and not (
+                before and before.kind == after.kind == "video" and before.source == after.source
+                and abs(before.end - after.start) < 0.02)
+            self._show(jump)
+        self.moved.emit(self.position)
+
+
+class Preview(QWidget):
+    def __init__(self, player):
+        super().__init__()
+        self.player = player
+        self.setMinimumSize(320, 180)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        player.frame.connect(self.update)
+        player.moved.connect(lambda _t: self.update())
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        project = self.player.project
+        w, h = project.size
+        scale = min(self.width() / w, self.height() / h)
+        rect = QRectF((self.width() - w * scale) / 2, (self.height() - h * scale) / 2,
+                      w * scale, h * scale)
+        p.fillRect(rect, QColor("black"))
+        clip, _ = self.player.current()
+        if clip is None:
+            p.drawText(rect, Qt.AlignCenter, "La timeline est vide")
+            return
+        if clip.kind == "card":
+            titles.draw(p, rect, clip)
+        elif image := self.player.images.get(clip.source):
+            k = min(rect.width() / image.width(), rect.height() / image.height())
+            iw, ih = image.width() * k, image.height() * k
+            p.drawImage(QRectF(rect.center().x() - iw / 2, rect.center().y() - ih / 2, iw, ih), image)
+        t = self.player.position
+        for item in project.texts:
+            if item.start <= t < item.start + item.duration:
+                titles.draw(p, rect, item)

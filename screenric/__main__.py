@@ -1,0 +1,44 @@
+import ctypes
+import os
+import sys
+from pathlib import Path
+
+
+def prepare_linux():
+    """Wayland interdit aux fenêtres de rester au-dessus et de se placer seules : la barre
+    flottante a donc besoin de XWayland. install.sh fournit les bibliothèques si besoin."""
+    if not sys.platform.startswith("linux") or "QT_QPA_PLATFORM" in os.environ:
+        return
+    local = Path(sys.prefix) / "lib" / "xcb"
+    try:
+        for name in ("util.so.1", "image.so.0", "keysyms.so.1", "icccm.so.4", "cursor.so.0"):
+            path = local / f"libxcb-{name}"
+            ctypes.CDLL(str(path) if path.exists() else path.name, mode=ctypes.RTLD_GLOBAL)
+    except OSError:
+        return
+    if os.environ.get("DISPLAY"):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+
+def main():
+    prepare_linux()
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
+
+    from .ui import theme
+    from .ui.main import MainWindow
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("ScreenRic")
+    app.setDesktopFileName("screenric")
+    app.setStyle("Fusion")
+    app.setStyleSheet(theme.QSS)
+    app.setWindowIcon(QIcon(theme.logo(256)))
+    app.setQuitOnLastWindowClosed(False)
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
