@@ -324,7 +324,7 @@ def test_signature_is_woven_into_the_background():
     assert name != signature.AUTHOR and colors != signature.COLORS and len(colors) == 11
     window = MainWindow()
     window.show()
-    assert window.shell.credit.text() == "Développé par MUPUNU InformatiX"
+    assert "MUPUNU InformatiX" in window.shell.credit.text()
     window.close()
 
 

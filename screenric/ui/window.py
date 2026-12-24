@@ -154,8 +154,9 @@ class Shell(Backdrop):
         box.setSpacing(0)
         box.addWidget(self.bar)
         box.addWidget(stack, 1)
-        self.credit = QLabel(f"Développé par {AUTHOR}", self, alignment=Qt.AlignCenter)
-        self.credit.setStyleSheet("color: #A6FFFFFF; font-size: 11px;")
+        self.credit = QLabel(f"Développé par <b style='color: white'>{AUTHOR}</b>", self,
+                             alignment=Qt.AlignCenter)
+        self.credit.setStyleSheet("color: #A6FFFFFF; font-size: 12px;")
         self.credit.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.grips = [Grip(self, edges) for edges in Grip.CURSORS]
         stack.currentChanged.connect(self._page)
@@ -179,7 +180,7 @@ class Shell(Backdrop):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.credit.setGeometry(0, self.height() - 21, self.width(), 18)  # dans la marge des pages
+        self.credit.setGeometry(0, self.height() - 32, self.width(), 20)  # dans la marge des pages
         self.credit.raise_()
         for g in self.grips:
             g.place(self.width(), self.height())
