@@ -63,7 +63,7 @@ python -m screenric
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Écran entier | oui | à tester | à tester |
-| Zone choisie | nouveau | à tester | à tester |
+| Zone choisie | oui | à tester | à tester |
 | Une seule fenêtre | oui | pas encore | pas encore |
 | Micro | oui | à tester | à tester |
 | Son du PC | oui | à tester | non (pilote virtuel requis) |

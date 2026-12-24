@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
                                 "Il reste moins de 1,5 Go. Libère de la place avant d'enregistrer.")
             return
         options = self.home.options()
+        self.area = options.area
         self.folder = library() / datetime.now().strftime("%Y-%m-%d %Hh%M %S")
         try:
             self.folder.mkdir(parents=True)
@@ -97,17 +98,21 @@ class MainWindow(QMainWindow):
 
     def _choose(self, position):
         """Le bureau a donné l'écran : on y trace la zone à filmer."""
-        self.selector = Selector(screen_at(position, self.screen()))
+        self.selector = Selector(screen_at(position, self.screen()), self.area == "screen")
         self.selector.picked.connect(self._region)
         self.selector.cancelled.connect(self._no_region)
         self.selector.appear()
 
     def _region(self, region):
         screen, self.zone = self.selector.screen(), self.selector.on_screen()
+        whole = self.selector.whole()
         self.selector.close()
-        self.frame = Frame(self.zone)
-        self.frame.show()
-        if self.bubble:
+        if whole:
+            self.zone = None
+        else:
+            self.frame = Frame(self.zone)
+            self.frame.show()
+        if self.bubble and self.zone:
             self.bubble.settle(self.zone)
         # Le temps que le voile disparaisse vraiment de l'écran.
         QTimer.singleShot(350, self, lambda: self.recorder and self.recorder.record_region(region, screen))

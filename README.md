@@ -71,7 +71,7 @@ thing you can do for this project.
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Whole screen | Yes | Needs testing | Needs testing |
-| Chosen area | New | Needs testing | Needs testing |
+| Chosen area | Yes | Needs testing | Needs testing |
 | One window | Yes | Not yet | Not yet |
 | Microphone | Yes | Needs testing | Needs testing |
 | Computer sound | Yes | Needs testing | No (needs a virtual audio driver) |
@@ -114,8 +114,9 @@ flowchart LR
   E --> X[MP4]
 ```
 
-1. **Capture.** On Linux, the desktop itself asks what you want to share, then PipeWire and GStreamer
-   record it. On Windows and macOS, FFmpeg does the job.
+1. **Capture.** On GNOME, ScreenRic records the screen directly through PipeWire and GStreamer. For a
+   single window, and on other Linux desktops, the system asks what you want to share first. On Windows
+   and macOS, FFmpeg does the job.
 2. **Edit.** The project only stores your decisions (cuts, titles, volumes). It never rewrites the recording.
 3. **Mix.** One audio mixer serves both the preview and the export.
 4. **Export.** FFmpeg writes the final MP4.

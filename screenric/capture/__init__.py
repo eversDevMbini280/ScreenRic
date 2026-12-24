@@ -26,7 +26,7 @@ def create(options, folder):
     """Renvoie un moteur. Interface commune : `begin`, `pause`, `resume`, `stop`
     et les signaux `started`, `paused`, `finished`, `failed(str)`.
 
-    Pour une zone, `begin` émet `choosing(position de l'écran ou None)` ; on répond par
+    Pour un écran ou une zone, `begin` émet `choosing(position de l'écran ou None)` ; on répond par
     `record_region((x, y, largeur, hauteur) en fractions de l'écran, écran)` ou `cancel()`."""
     if sys.platform.startswith("linux"):
         from .linux import LinuxRecorder

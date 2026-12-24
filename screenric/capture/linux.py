@@ -1,4 +1,7 @@
-"""Capture Linux : portail ScreenCast, PipeWire et GStreamer. Compatible Wayland."""
+"""Capture Linux : PipeWire et GStreamer. Compatible Wayland.
+
+Sous GNOME, l'écran est enregistré directement, comme avec l'outil du bureau. Pour une seule
+fenêtre, et sur les autres bureaux, on passe par le portail, qui demande quoi partager."""
 import os
 from pathlib import Path
 
@@ -19,6 +22,57 @@ FPS = 30
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 SCREENCAST = "org.freedesktop.portal.ScreenCast"
+
+
+MUTTER = "org.gnome.Mutter.ScreenCast"
+MUTTER_PATH = "/org/gnome/Mutter/ScreenCast"
+
+
+class Desktop:
+    """Enregistrement direct d'un écran par GNOME, sans fenêtre de partage."""
+
+    def __init__(self, connector, cursor, on_ready, on_closed):
+        self.bus, self.subs, self.session = Gio.bus_get_sync(Gio.BusType.SESSION), [], None
+        path = self._call(MUTTER_PATH, MUTTER, "CreateSession", GLib.Variant("(a{sv})", ({},)))[0]
+        self.session = path
+        try:
+            options = {"cursor-mode": GLib.Variant("u", int(cursor)), "is-recording": GLib.Variant("b", True)}
+            stream = self._call(path, f"{MUTTER}.Session", "RecordMonitor",
+                                GLib.Variant("(sa{sv})", (connector, options)))[0]
+            self._listen(stream, "Stream", "PipeWireStreamAdded", lambda node: on_ready(node))
+            self._listen(path, "Session", "Closed", on_closed)
+            self._call(path, f"{MUTTER}.Session", "Start", None)
+        except GLib.Error:
+            self.close()
+            raise
+
+    @staticmethod
+    def available():
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            return bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                 "NameHasOwner", GLib.Variant("(s)", (MUTTER,)), None,
+                                 Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        except GLib.Error:
+            return False
+
+    def _call(self, path, interface, method, args):
+        return self.bus.call_sync(MUTTER, path, interface, method, args, None,
+                                  Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+    def _listen(self, path, kind, signal, callback):
+        self.subs.append(self.bus.signal_subscribe(
+            MUTTER, f"{MUTTER}.{kind}", signal, path, None, Gio.DBusSignalFlags.NONE,
+            lambda *a: callback(*a[5].unpack())))
+
+    def close(self):
+        for sub in self.subs:
+            self.bus.signal_unsubscribe(sub)
+        self.subs = []
+        if self.session:
+            self.bus.call(MUTTER, self.session, f"{MUTTER}.Session", "Stop", None, None,
+                          Gio.DBusCallFlags.NONE, -1, None, None)
+            self.session = None
 
 
 class Portal:
@@ -187,7 +241,7 @@ class LinuxRecorder(QObject):
     def __init__(self, options, folder):
         super().__init__()
         self.options, self.raw = options, Path(folder) / "raw"
-        self.portal = self.segment = None
+        self.portal = self.segment = self.desktop = self.connector = None
         self.fd, self.index, self.ending = -1, 0, False
         self.last_error = ""
         # Les réponses D-Bus passent par la boucle GLib ; Qt ne l'utilise pas toujours.
@@ -202,9 +256,15 @@ class LinuxRecorder(QObject):
             context.iteration(False)
 
     def begin(self):
+        window = self.options.area == "window"
+        if not window and Desktop.available():
+            self.choosing.emit(None)
+        else:
+            self._open_portal(self.resume if window else self._choose)
+
+    def _open_portal(self, ready):
         try:
-            zone = self.options.area == "region"
-            self.portal = Portal(self._choose if zone else self.resume, self._fail, self.stop)
+            self.portal = Portal(ready, self._fail, self.stop)
             self.portal.open(self.options.cursor, 2 if self.options.area == "window" else 1)
         except GLib.Error as e:
             self._fail(e.message)
@@ -212,16 +272,21 @@ class LinuxRecorder(QObject):
     def _choose(self):
         self.choosing.emit(self.portal.position)
 
-    def record_region(self, region, _screen):
+    def record_region(self, region, screen):
         self.region = region
+        if not self.portal:
+            self.connector = screen.name()
         self.resume()
 
     def cancel(self):
         self.ending = True
-        self.portal.close()
+        if self.portal:
+            self.portal.close()
         self._fail("")
 
-    def _video(self):
+    def _video(self, node=None):
+        if node is not None:
+            return f"pipewiresrc name=video path={node} do-timestamp=true keepalive-time=100"
         self.fd = self.portal.remote()
         # keepalive-time renvoie la dernière image quand rien ne bouge à l'écran.
         return (f"pipewiresrc name=video fd={self.fd} path={self.portal.node} "
@@ -232,16 +297,25 @@ class LinuxRecorder(QObject):
                [("pulsesrc device=@DEFAULT_MONITOR@", 2)] * self.options.system
 
     def resume(self):
-        if self.segment or self.ending:
+        if self.segment or self.desktop or self.ending:
             return
+        if not self.connector:
+            return self._record()
+        try:
+            self.desktop = Desktop(self.connector, self.options.cursor, self._record, self.stop)
+        except GLib.Error:  # GNOME refuse : on passe par le portail, avec la même zone
+            self.connector = None
+            self._open_portal(self.resume)
+
+    def _record(self, *node):
         try:
             self.raw.mkdir(parents=True, exist_ok=True)
             self.index += 1
-            self.segment = Segment(self._video(), self._audio(),
+            self.segment = Segment(self._video(*node), self._audio(),
                                    self.raw / f"segment_{self.index:03}.mkv",
                                    BITRATES[self.options.quality], self.region)
         except (GLib.Error, OSError) as e:
-            self._close_fd()
+            self._close_source()
             self.last_error = str(e)
             return self._end()
         self.segment.done.connect(self._segment_done)
@@ -264,20 +338,24 @@ class LinuxRecorder(QObject):
     def _segment_done(self, error):
         self.segment.deleteLater()
         self.segment = None
-        self._close_fd()
+        self._close_source()
         self.last_error = error
         if self.ending or error:
             self._end()
         else:
             self.paused.emit()
 
-    def _close_fd(self):
+    def _close_source(self):
+        if self.desktop:
+            self.desktop.close()
+            self.desktop = None
         if self.fd >= 0:
             os.close(self.fd)
             self.fd = -1
 
     def _end(self):
         self.ending = True
+        self._close_source()
         if self.portal:
             self.portal.close()
         self.pump.stop()

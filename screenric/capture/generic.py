@@ -59,7 +59,7 @@ class GenericRecorder(QObject):
 
     def begin(self):
         # Laisse à la fenêtre principale le temps de se réduire.
-        QTimer.singleShot(400, self._choose if self.options.area == "region" else self.resume)
+        QTimer.singleShot(400, self._choose)
 
     def _choose(self):
         self.choosing.emit(None)

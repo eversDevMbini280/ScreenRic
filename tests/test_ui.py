@@ -543,6 +543,24 @@ def test_zone_can_be_drawn_resized_and_keeps_its_shape():
     assert refused == [1]
 
 
+def test_whole_screen_can_be_reduced_by_drawing():
+    from screenric.ui.region import Selector
+    app = QApplication.instance() or QApplication([])
+    s = Selector(app.primaryScreen(), whole=True)
+    s.appear()
+    wait(lambda: s.width() > 400)
+    assert s.whole() and s.fractions() == (0, 0, 1, 1)
+    drag(s, QPoint(100, 100), QPoint(300, 250))
+    assert (round(s.zone.width()), round(s.zone.height())) == (200, 150)
+    assert s.shapes.checkedButton().text() == "Libre"
+    s.shapes.buttons()[0].click()
+    assert s.whole()
+    s.shapes.buttons()[2].click()
+    assert not s.whole() and s.zone.width() / s.zone.height() == pytest.approx(16 / 9, rel=0.01)
+    s.cancel()
+    s.close()
+
+
 @pytest.mark.parametrize("answer", ["accept", "cancel"])
 def test_recording_a_zone_from_the_home_page(tmp_path, monkeypatch, answer):
     from PySide6.QtCore import QObject, Signal

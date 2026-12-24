@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QW
 from . import theme
 
 SMALLEST = 64  # pixels
-RATIOS = (("Libre", 0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("Carré", 1))
+RATIOS = (("Tout l'écran", None), ("Libre", 0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("Carré", 1))
 EDGES = {"l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor, "t": Qt.SizeVerCursor, "b": Qt.SizeVerCursor,
          "tl": Qt.SizeFDiagCursor, "br": Qt.SizeFDiagCursor, "tr": Qt.SizeBDiagCursor,
          "bl": Qt.SizeBDiagCursor, "move": Qt.SizeAllCursor, "new": Qt.CrossCursor}
@@ -17,14 +17,14 @@ class Selector(QWidget):
     elle reste juste quelle que soit la mise à l'échelle."""
     picked, cancelled = Signal(object), Signal()
 
-    def __init__(self, screen):
+    def __init__(self, screen, whole=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Choisir la zone à enregistrer")
         self.setMouseTracking(True)
         self.setCursor(Qt.CrossCursor)
         self.settings = QSettings("ScreenRic", "ScreenRic")
-        self.ratio, self.drag, self.answered = 0, None, False
+        self.ratio, self.drag, self.answered = None if whole else 0, None, False
         self.setScreen(screen)
         self.setGeometry(screen.geometry())
         self.zone = QRectF()
@@ -36,8 +36,8 @@ class Selector(QWidget):
         row.setContentsMargins(8, 8, 8, 8)
         row.setSpacing(6)
         self.shapes = QButtonGroup(self)
-        for i, (text, ratio) in enumerate(RATIOS):
-            b = QPushButton(text, checkable=True, checked=not i)
+        for text, ratio in RATIOS:
+            b = QPushButton(text, checkable=True, checked=ratio == self.ratio)
             b.setProperty("role", "segment")
             b.setMinimumWidth(52)
             b.clicked.connect(lambda _=0, r=ratio: self.set_ratio(r))
@@ -46,7 +46,7 @@ class Selector(QWidget):
         row.addSpacing(10)
         cancel = QPushButton("Annuler")
         cancel.clicked.connect(self.cancel)
-        self.go = QPushButton("Enregistrer cette zone")
+        self.go = QPushButton("Enregistrer")
         self.go.setStyleSheet(f"background: {theme.REC}; border-color: {theme.REC}; color: white;"
                               " font-weight: 600;")
         self.go.clicked.connect(self.accept)
@@ -65,6 +65,11 @@ class Selector(QWidget):
     # ---- zone ----------------------------------------------------------
     def resizeEvent(self, _e):
         """La première zone proposée est la dernière utilisée."""
+        if self.ratio is None:
+            return self.set_zone(QRectF(self.rect()))
+        self._last_zone()
+
+    def _last_zone(self):
         try:
             x, y, w, h = (min(1.0, max(0.0, float(v))) for v in self.settings.value("region"))
         except (TypeError, ValueError):
@@ -87,13 +92,20 @@ class Selector(QWidget):
         self.update()
 
     def set_ratio(self, ratio):
-        self.ratio = ratio
+        was_whole, self.ratio = self.whole(), ratio
+        if ratio is None:
+            return self.set_zone(QRectF(self.rect()))
+        if was_whole:
+            self._last_zone()
         if ratio:
             c, area = self.zone.center(), self.zone.width() * self.zone.height()
             w = min((area * ratio) ** 0.5, self.width(), self.height() * ratio)
             zone = QRectF(0, 0, w, w / ratio)
             zone.moveCenter(c)
             self.set_zone(zone)
+
+    def whole(self):
+        return self.zone.size() == QSizeF(self.size())
 
     def fractions(self):
         z = self.zone
@@ -106,7 +118,8 @@ class Selector(QWidget):
     def accept(self):
         if not self.answered:
             self.answered = True
-            self.settings.setValue("region", list(self.fractions()))
+            if not self.whole():
+                self.settings.setValue("region", list(self.fractions()))
             self.picked.emit(self.fractions())
 
     def cancel(self):
@@ -121,6 +134,8 @@ class Selector(QWidget):
     # ---- souris et clavier ---------------------------------------------
     def _grip(self, pos):
         z, near = self.zone, 12
+        if self.whole() and QRectF(self.rect()).adjusted(near, near, -near, -near).contains(pos):
+            return "new"  # tout l'écran est pris : glisser trace une zone
         if not z.adjusted(-near, -near, near, near).contains(pos):
             return "new"
         side = ("t" if abs(pos.y() - z.top()) < near else "b" if abs(pos.y() - z.bottom()) < near else "") + \
@@ -137,6 +152,9 @@ class Selector(QWidget):
             self.setCursor(EDGES[self._grip(e.position())])
             return
         grip, start, zone = self.drag
+        if self.ratio is None:
+            self.ratio = 0
+            self.shapes.buttons()[1].setChecked(True)
         pos = QPointF(max(0.0, min(e.position().x(), self.width())), max(0.0, min(e.position().y(), self.height())))
         if grip == "move":
             self.set_zone(zone.translated(pos - start))
