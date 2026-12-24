@@ -84,6 +84,7 @@ class Text:
     anim_in: str = "fade"  # voir titles.ANIMATIONS
     anim_out: str = "fade"
     anim_time: float = 0.3
+    spacing: int = 0  # espace entre les lettres, en % de leur taille
 
 
 @dataclass

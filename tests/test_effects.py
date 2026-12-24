@@ -25,7 +25,31 @@ def pixels(image):
     return raw[:, :image.width() * 3].reshape(image.height(), image.width(), 3).astype(float)
 
 
+def flat(color):
+    return lambda q, r: q.fillRect(r, QColor(*map(int, color)))
+
+
+def painted(name, k, before=(255, 0, 0), after=(0, 0, 255)):
+    image = QImage(320, 180, QImage.Format_RGB32)
+    p = QPainter(image)
+    transitions.paint(p, QRectF(0, 0, 320, 180), name, k, flat(before), flat(after))
+    p.end()
+    return pixels(image)
+
+
 @pytest.mark.parametrize("name", [n for n in transitions.NAMES if n])
+def test_transition_goes_from_one_picture_to_the_other(name):
+    red, blue = np.array([255, 0, 0.0]), np.array([0, 0, 255.0])
+    assert np.abs(painted(name, 0.0) - red).max() == 0 and np.abs(painted(name, 1.0) - blue).max() == 0
+    # Pas de saut : juste après le début et juste avant la fin, on reconnaît encore chaque image.
+    assert np.abs(painted(name, 0.02) - red).mean() < 25
+    assert np.abs(painted(name, 0.98) - blue).mean() < 25
+    middle = painted(name, 0.45)
+    assert np.abs(middle - red).mean() > 8 or name in ("flip", "flipv", "glitch", "zoomin")
+    assert np.abs(middle - painted(name, 0.45)).max() <= 2  # l'export doit égaler l'aperçu
+
+
+@pytest.mark.parametrize("name", ["fade", "wipeleft", "heart", "spin", "glitch", "smoke"])
 def test_preview_shows_the_exported_transition(project, name):
     project.trim(0, end=1.0)
     project.trim(1, end=1.0)
@@ -35,14 +59,26 @@ def test_preview_shows_the_exported_transition(project, name):
     red, blue = frame(out, 10)[90, 160], frame(out, 58)[90, 160]
     assert red[0] > 200 > red[2] and blue[2] > 200 > blue[0]
     for step in (6, 12, 18):  # sur 24 images
-        image = QImage(320, 180, QImage.Format_RGB32)
-        p = QPainter(image)
-        transitions.paint(p, QRectF(0, 0, 320, 180), name, step / 24,
-                          lambda q, r: q.fillRect(r, QColor(*map(int, red))),
-                          lambda q, r: q.fillRect(r, QColor(*map(int, blue))))
-        p.end()
-        gap = np.abs(pixels(image) - frame(out, 30 + step)).mean()
-        assert gap < 22, f"{name} à {step}/24 : écart {gap:.0f}"
+        gap = np.abs(painted(name, step / 24, red, blue) - frame(out, 30 + step)).mean()
+        assert gap < 6, f"{name} à {step}/24 : écart {gap:.0f}"
+
+
+@pytest.mark.parametrize("matrix", ["bt709", "bt470bg"])
+def test_transition_keeps_the_colours_of_the_video(project, matrix):
+    """Une source qui déclare ses couleurs ne change pas de teinte pendant la transition."""
+    for i, color in enumerate(("0xC08040", "0x40A060")):
+        path = project.folder / f"tagged{i}.mp4"
+        ffmpeg.run("-f", "lavfi", "-i", f"color={color}:s=320x180:r=30:d=1", "-vf",
+                   f"scale=out_color_matrix={'bt709' if matrix == 'bt709' else 'bt601'},format=yuv420p",
+                   "-colorspace", matrix, "-color_range", "tv", path)
+        project.add_source(path)
+    del project.clips[:2]
+    plain = export(project, project.folder / "plain.mp4", draw=titles.draw_png)
+    project.clips[1].transition, project.clips[1].transition_time = "wipeleft", 0.6
+    out = export(project, project.folder / "out.mp4", draw=titles.draw_png)
+    for index, x in ((36, 20), (36, 315), (55, 160)):
+        expected = frame(plain, 10 if x == 20 else 50)[90, x]
+        assert np.abs(frame(out, index)[90, x] - expected).max() <= 4
 
 
 def test_text_style_and_animation_reach_the_export(project):
@@ -79,7 +115,15 @@ def test_animation_starts_hidden_and_ends_still(name):
 
 def test_bundled_fonts_load():
     assert {"Anton", "Pacifico", "Montserrat", "Playfair Display"} <= set(fonts.families())
-    assert len(fonts.families()) >= 18
+    known = [f for group in fonts.GROUPS.values() for f in group]
+    assert len(known) >= 100 and set(known) <= set(fonts.families()) and len(known) == len(set(known))
+
+
+def test_styles_use_bundled_fonts_and_known_fields():
+    for name, style in titles.STYLES.items():
+        text = Text("Style", 0.0)
+        assert not style["font"] or style["font"] in fonts.families(), name
+        assert all(hasattr(text, field) for field in style)
 
 
 def loud(out, a, b):
