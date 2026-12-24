@@ -12,49 +12,60 @@ HEAD, CARD = 42, 10  # hauteur de la barre, arrondi de la carte posée dessous
 
 
 class WindowButton(QAbstractButton):
-    """Pastille de couleur. `kind` : minimize, maximize ou close."""
-    COLORS = {"minimize": "#F28A14", "maximize": "#1FA846", "close": "#F5332C"}
+    """Petite pastille plate, comme sur Mac. `kind` : minimize, maximize ou close."""
+    COLORS = {"minimize": "#FEB02E", "maximize": "#28C840", "close": "#FF5F57"}
 
     def __init__(self, kind, tip, action):
         super().__init__(toolTip=tip, accessibleName=tip)
         self.kind = kind
-        self.setFixedSize(28, 28)
+        self.setFixedSize(21, 28)  # la zone à cliquer déborde de la pastille
         self.setFocusPolicy(Qt.NoFocus)  # comme toute barre de titre : Alt+F4 au clavier
-        self.setAttribute(Qt.WA_Hover)
-        self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(lambda: action())
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.translate(14, 14)
+        p.translate(10.5, 14)
+        near = self.parentWidget().underMouse()
         color = QColor(self.COLORS[self.kind])
-        if self.isDown():
-            color = color.darker(125)
-        elif self.underMouse():
-            p.setPen(Qt.NoPen)
-            halo = QColor(color)
-            halo.setAlpha(80)
-            p.setBrush(halo)
-            p.drawEllipse(QPointF(0, 0), 13, 13)
-        shine = QLinearGradient(0, -9, 0, 9)
-        shine.setColorAt(0, color.lighter(108))
-        shine.setColorAt(1, color)
-        p.setPen(QPen(QColor(255, 255, 255, 90), 1))
-        p.setBrush(shine)
-        p.drawEllipse(QPointF(0, 0), 9, 9)
-        p.setPen(QPen(QColor("white"), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
+        if near:  # un ton plus soutenu, pour que le symbole blanc se lise
+            color = color.darker(145 if self.isDown() else 118)
+        p.setPen(QPen(color.darker(116), 0.8))
+        p.setBrush(color)
+        p.drawEllipse(QPointF(0, 0), 6.5, 6.5)
+        if not near:
+            return
+        p.setPen(QPen(QColor("white"), 1.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         if self.kind == "minimize":
-            p.drawLine(QPointF(-3.6, 0), QPointF(3.6, 0))
+            p.drawLine(QPointF(-3, 0), QPointF(3, 0))
         elif self.kind == "close":
-            p.drawLine(QPointF(-2.8, -2.8), QPointF(2.8, 2.8))
-            p.drawLine(QPointF(2.8, -2.8), QPointF(-2.8, 2.8))
-        elif self.window().isMaximized():  # deux cadres : revenir à la taille d'avant
-            p.drawRoundedRect(QRectF(-3.8, -1.6, 5.2, 5.2), 1, 1)
-            p.drawPolyline([QPointF(-1.4, -3.8), QPointF(3.8, -3.8), QPointF(3.8, 1.4)])
-        else:
-            p.drawRoundedRect(QRectF(-3.2, -3.2, 6.4, 6.4), 1.5, 1.5)
+            p.drawLine(QPointF(-2.2, -2.2), QPointF(2.2, 2.2))
+            p.drawLine(QPointF(2.2, -2.2), QPointF(-2.2, 2.2))
+        else:  # deux triangles : vers les coins pour agrandir, vers le centre pour rétablir
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("white"))
+            tip, base = (0.5, 3.6) if self.window().isMaximized() else (3.2, -1.0)
+            for k in (-1, 1):
+                p.drawPolygon([QPointF(k * tip, -k * tip), QPointF(k * base, -k * tip),
+                               QPointF(k * tip, -k * base)])
+
+
+class WindowButtons(QWidget):
+    """Les trois pastilles : leurs symboles apparaissent ensemble quand la souris approche."""
+
+    def __init__(self, buttons):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        for b in buttons:
+            row.addWidget(b)
+
+    def event(self, e):
+        if e.type() in (QEvent.Enter, QEvent.Leave):
+            for b in self.findChildren(WindowButton):
+                b.update()
+        return super().event(e)
 
 
 class TitleBar(QWidget):
@@ -75,13 +86,12 @@ class TitleBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 0, 12, 0)
         row.setSpacing(6)
-        row.addSpacing(3 * 28 + 2 * 6)  # équilibre les boutons : le nom reste au centre
+        row.addSpacing(3 * 21)  # équilibre les boutons : le nom reste au centre
         row.addStretch()
         for w in (mark, name, maker):
             row.addWidget(w)
         row.addStretch()
-        for b in self.buttons:
-            row.addWidget(b)
+        row.addWidget(WindowButtons(self.buttons))
 
     def toggle(self):
         w = self.window()
