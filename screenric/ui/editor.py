@@ -199,6 +199,7 @@ class Editor(Backdrop):
         self.sliders = []
         panel = Glass()
         panel.setFixedWidth(self.PANEL)
+        panel.setMinimumHeight(150)  # dans une petite fenêtre, la timeline reste entière
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(8, 8, 8, 8)
         self.stack = QStackedWidget()

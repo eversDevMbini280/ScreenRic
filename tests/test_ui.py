@@ -352,3 +352,17 @@ def test_five_presses_on_the_logo_show_the_signature():
         QTest.mousePress(mark, Qt.LeftButton)
     assert mark.splash.isVisible()
     mark.splash.close()
+
+
+def test_smallest_window_keeps_the_whole_timeline(project):
+    from screenric.ui.main import MainWindow
+    app = QApplication.instance() or QApplication([])
+    app.setStyleSheet(theme.QSS)
+    window = MainWindow()
+    window.resize(window.minimumSize())
+    window.show()
+    window.open_project(project.folder)
+    wait(lambda: not window.editor.preparing)
+    editor = window.editor
+    assert editor.minimumSizeHint().height() <= editor.height()
+    window.close()

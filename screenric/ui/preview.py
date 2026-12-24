@@ -215,7 +215,7 @@ class Preview(QWidget):
     def __init__(self, player):
         super().__init__()
         self.player, self.still = player, None  # `still` : texte en cours de réglage
-        self.setMinimumSize(320, 180)
+        self.setMinimumSize(320, 150)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         player.frame.connect(self.update)
 

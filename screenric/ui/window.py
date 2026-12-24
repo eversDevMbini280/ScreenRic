@@ -156,7 +156,7 @@ class Shell(Backdrop):
         box.addWidget(stack, 1)
         self.credit = QLabel(f"Développé par <b style='color: white'>{AUTHOR}</b>", self,
                              alignment=Qt.AlignCenter)
-        self.credit.setStyleSheet("color: #A6FFFFFF; font-size: 12px;")
+        self.credit.setStyleSheet("color: #D0FFFFFF; font-size: 12px;")
         self.credit.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.grips = [Grip(self, edges) for edges in Grip.CURSORS]
         stack.currentChanged.connect(self._page)
