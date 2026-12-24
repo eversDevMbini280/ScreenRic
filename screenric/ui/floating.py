@@ -98,6 +98,7 @@ class ControlBar(Floating):
         self.adjustSize()
         x, y = area.right() - self.width() - 8, area.center().y() - self.height() // 2
         if zone:
+            self.setWindowFlag(Qt.X11BypassWindowManagerHint)  # reste au-dessus du voile sombre
             y = max(area.top(), min(zone.center().y() - self.height() // 2, area.bottom() - self.height()))
             if zone.right() + 14 + self.width() <= area.right():
                 x = zone.right() + 14

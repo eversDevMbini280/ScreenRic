@@ -262,13 +262,14 @@ class RecordButton(QWidget):
 
 
 class Dialog(QDialog):
-    """Boîte de dialogue sur le même fond que l'application."""
+    """Boîte de dialogue : une simple carte de verre, sans barre de titre ni fond autour."""
 
     def __init__(self, parent, title):
-        super().__init__(parent)
+        super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle(title)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setContentsMargins(0, 0, 0, 0)
         panel = Glass()
         outer.addWidget(panel)
         self.box = QVBoxLayout(panel)
@@ -281,11 +282,8 @@ class Dialog(QDialog):
     def layers(self):
         return backdrop(max(1, self.width()), max(1, self.height()), False)
 
-    def paintEvent(self, e):
-        QPainter(self).drawPixmap(e.rect(), self.layers()[0], e.rect())
 
-
-def _message(parent, title, text, accept, refuse=None):
+def _message(parent, title, text, accept, refuse=None, role="primary"):
     d = Dialog(parent, title)
     body = QLabel(text, wordWrap=True)
     body.setMinimumWidth(360)
@@ -297,7 +295,7 @@ def _message(parent, title, text, accept, refuse=None):
         no.clicked.connect(d.reject)
         row.addWidget(no)
     yes = QPushButton(accept)
-    yes.setProperty("role", "primary")
+    yes.setProperty("role", role)
     yes.setDefault(True)
     yes.clicked.connect(d.accept)
     row.addWidget(yes)
@@ -309,5 +307,5 @@ def tell(parent, title, text):
     _message(parent, title, text, "D'accord")
 
 
-def confirm(parent, title, text, action):
-    return _message(parent, title, text, action, "Annuler")
+def confirm_delete(parent, title, text):
+    return _message(parent, title, text, "Supprimer", "Annuler", "danger")

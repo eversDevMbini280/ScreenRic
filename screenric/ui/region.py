@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QW
 from . import theme
 
 SMALLEST = 64  # pixels
+SHADE = QColor(6, 3, 14, 175)  # tout ce qui n'est pas filmé
 RATIOS = (("Tout l'écran", None), ("Libre", 0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("Carré", 1))
 EDGES = {"l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor, "t": Qt.SizeVerCursor, "b": Qt.SizeVerCursor,
          "tl": Qt.SizeFDiagCursor, "br": Qt.SizeFDiagCursor, "tr": Qt.SizeBDiagCursor,
@@ -203,7 +204,7 @@ class Selector(QWidget):
         shade.addRect(QRectF(self.rect()))
         hole = QPainterPath()
         hole.addRect(self.zone)
-        p.fillPath(shade.subtracted(hole), QColor(12, 6, 26, 150))
+        p.fillPath(shade.subtracted(hole), SHADE)
         p.fillRect(self.zone, QColor(0, 0, 0, 1))  # invisible, mais reçoit la souris
         p.setPen(QPen(QColor(theme.TEXT), 1.5))
         p.drawRect(self.zone)
@@ -229,7 +230,8 @@ class Selector(QWidget):
 
 
 class Frame(QWidget):
-    """Liseré posé juste autour de la zone : visible à l'écran, absent de la vidéo."""
+    """Pendant l'enregistrement : un liseré autour de la zone, et le reste de l'écran assombri.
+    Laisse passer la souris et n'entre jamais dans la zone : rien ne se voit dans la vidéo."""
     WIDE = 3
 
     def __init__(self, zone):
@@ -238,13 +240,19 @@ class Frame(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         m = self.WIDE + 2  # deux pixels d'écart : rien ne bave dans l'image
-        self.setGeometry(zone.adjusted(-m, -m, m, m))
+        screen = QGuiApplication.screenAt(zone.center()) or QGuiApplication.primaryScreen()
+        self.setGeometry(screen.geometry())
+        self.edge = QRectF(zone.adjusted(-m, -m, m, m).translated(-screen.geometry().topLeft()))
 
     def paintEvent(self, _e):
         p = QPainter(self)
+        shade, hole = QPainterPath(), QPainterPath()
+        shade.addRect(QRectF(self.rect()))
+        hole.addRect(self.edge)
+        p.fillPath(shade.subtracted(hole), SHADE)
         half = self.WIDE / 2
         p.setPen(QPen(QColor(theme.REC), self.WIDE, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
-        p.drawRect(QRectF(self.rect()).adjusted(half, half, -half, -half))
+        p.drawRect(self.edge.adjusted(half, half, -half, -half))
 
 
 def screen_at(position, fallback):

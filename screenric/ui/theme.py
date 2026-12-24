@@ -34,6 +34,9 @@ QPushButton:disabled {{ color: {DIM}; background: {SURFACE}; }}
 QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; border-color: {TEXT}; }}
 QPushButton[role="primary"]:hover {{ background: #E6DAFB; }}
 QPushButton[role="primary"]:focus {{ border: 1px solid {REC}; }}
+QPushButton[role="danger"] {{ background: {DEEP}; color: white; border-color: {DEEP}; font-weight: 600; }}
+QPushButton[role="danger"]:hover {{ background: #F02A2E; }}
+QPushButton[role="danger"]:focus {{ border-color: {DEEP}; }}
 QPushButton[role="primary"]:disabled {{ background: {SURFACE}; color: {DIM}; border-color: {LINE}; }}
 QPushButton[role="record"] {{ color: #FFFFFF; font-weight: 600; font-size: 14px; border-radius: 14px;
   border: 1px solid {DEEP}; background: {DEEP}; }}

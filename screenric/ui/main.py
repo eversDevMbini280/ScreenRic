@@ -13,7 +13,7 @@ from ..project import Project
 from . import theme
 from .editor import Editor
 from .floating import ControlBar, WebcamBubble
-from .glass import confirm, tell
+from .glass import confirm_delete, tell
 from .home import RESERVE, Home, free_space, library
 from .region import Frame, Selector, screen_at
 from .window import Shell
@@ -234,10 +234,9 @@ class MainWindow(QMainWindow):
 
     def trash(self):
         folder = self.home.selected()
-        if folder and confirm(self, "Mettre à la corbeille ?",
+        if folder and confirm_delete(self, "Supprimer cette vidéo ?",
                               f"La vidéo « {theme.spoken_date(folder.name)} » et son montage iront à la "
-                              "corbeille. Les vidéos déjà exportées ne sont pas touchées.",
-                              "Mettre à la corbeille"):
+                              "corbeille. Les vidéos déjà exportées ne sont pas touchées."):
             if not QFile.moveToTrash(str(folder)):
                 tell(self, "Suppression impossible", "La corbeille est inaccessible.")
             self.home.refresh()
