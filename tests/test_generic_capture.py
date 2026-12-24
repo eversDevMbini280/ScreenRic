@@ -1,0 +1,42 @@
+"""Commandes de capture Windows et macOS, vérifiées sans filmer l'écran."""
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QApplication
+
+from screenric import ffmpeg
+from screenric.capture import Options, generic
+
+
+class Screen:
+    def geometry(self):
+        return QRect(1920, 0, 1280, 720)
+
+    def devicePixelRatio(self):
+        return 1.5
+
+
+@pytest.fixture
+def recorder(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    rec = generic.GenericRecorder(Options(area="region"), tmp_path)
+    monkeypatch.setattr(rec, "resume", lambda: None)
+    rec.record_region((0.25, 0.5, 0.5, 0.25), Screen())
+    return rec
+
+
+def test_windows_films_the_zone_in_real_pixels(recorder, monkeypatch):
+    monkeypatch.setattr(generic, "sys", SimpleNamespace(platform="win32"))
+    line = list(map(str, recorder._input()))
+    assert line[line.index("-offset_x") + 1] == "2400" and line[line.index("-offset_y") + 1] == "540"
+    assert line[line.index("-video_size") + 1] == "960x270" and recorder._crop() == ""
+
+
+def test_macos_crops_the_zone(recorder, monkeypatch, tmp_path):
+    monkeypatch.setattr(generic, "sys", SimpleNamespace(platform="darwin"))
+    out = tmp_path / "out.mp4"
+    ffmpeg.run("-f", "lavfi", "-i", "color=red:s=800x400:d=0.2",
+               "-vf", recorder._crop() + "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", out)
+    info = ffmpeg.probe(out)
+    assert (info["width"], info["height"]) == (400, 100)

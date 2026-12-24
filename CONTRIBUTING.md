@@ -1,13 +1,14 @@
-# Contribuer à ScreenRic
+# Contributing to ScreenRic
 
-Toutes les contributions comptent : code, tests sur ta machine, traduction, idées, design.
-Français et anglais sont les bienvenus. *English issues and pull requests are welcome.*
+Everything counts: code, a test on your machine, a translation, an idea, a design.
+Issues and pull requests are welcome in English or French. *Le français est le bienvenu.*
 
-## Lancer le projet
+## Run the project
 
-**Linux**
+**Linux** (the capture code needs the system's Python, PyGObject and GStreamer)
 
 ```bash
+sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 git clone https://github.com/eversDevMbini280/ScreenRic.git
 cd ScreenRic
 /usr/bin/python3 -m venv --system-site-packages .venv
@@ -15,40 +16,48 @@ cd ScreenRic
 .venv/bin/python -s -m screenric
 ```
 
-**Windows et macOS**
+**Windows and macOS**
 
 ```bash
 python -m venv .venv
-# Windows : .venv\Scripts\activate    macOS : source .venv/bin/activate
+# Windows: .venv\Scripts\activate    macOS: source .venv/bin/activate
 pip install -e ".[dev]"
 python -m screenric
 ```
 
-## Tester
+## Test
 
 ```bash
 python -m pytest
 ```
 
-Les tests créent leurs propres vidéos et n'enregistrent jamais ton écran ni ton micro.
+The tests create their own videos. They never record your screen or your microphone.
 
-## Où se trouve quoi
+## Reporting a test on Windows or macOS
 
-| Fichier | Rôle |
+Tell us your system version, what you tried (whole screen or area, microphone, computer sound), what you
+got, and any message printed by `python -m screenric`.
+
+## Where things are
+
+| File | Role |
 |---|---|
-| `screenric/project.py` | Le montage : morceaux, textes, sons, annulation. Sans Qt, facile à tester. |
-| `screenric/audio.py` | Amélioration de la voix et mixage, communs à l'aperçu et à l'export. |
-| `screenric/export.py` | Construction de la commande FFmpeg. |
-| `screenric/capture/linux.py` | Capture par portail, PipeWire et GStreamer. |
-| `screenric/capture/generic.py` | Capture Windows et macOS, à éprouver. |
-| `screenric/ui/` | Accueil, barre flottante, éditeur, timeline. |
-| `specs/` | Ce que l'application doit faire, et pourquoi. |
+| `screenric/project.py` | The edit: clips, titles, sounds, undo |
+| `screenric/audio.py`, `beats.py` | Voice clean-up, mixing, beat detection |
+| `screenric/titles.py`, `transitions.py` | Title animations and transitions, for preview and export |
+| `screenric/export.py` | The final MP4 |
+| `screenric/capture/linux.py` | Recording through the desktop portal, PipeWire and GStreamer |
+| `screenric/capture/generic.py` | Recording on Windows and macOS, needs real-world testing |
+| `screenric/ui/` | Home, area selection, floating bar, editor, timeline |
+| `specs/` | What the app must do, and why (in French) |
 
-## Proposer un changement
+Comments in the code are in French. English ones are fine too.
 
-1. Fais un fork et crée une branche.
-2. Garde un sujet par pull request, avec un test si le comportement change.
-3. Pour une grosse idée, ouvre d'abord une issue : on en parle avant que tu y passes du temps.
+## Propose a change
 
-Deux principes : **rester léger** (un PC de 2015 avec 8 Go doit suivre) et **tout garder en local**
-(ni compte, ni envoi de données).
+1. Fork the project and create a branch.
+2. Keep one topic per pull request, with a test when behaviour changes.
+3. For a big idea, open an issue first so we can talk before you spend time on it.
+
+Two principles: **stay light** (a 2015 computer with 8 GB of memory should cope) and **stay local**
+(no account, no data sent anywhere).

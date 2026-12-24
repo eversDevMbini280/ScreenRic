@@ -27,7 +27,7 @@ class Portal:
     def __init__(self, on_ready, on_cancel, on_closed):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.on_ready, self.on_cancel, self.on_closed = on_ready, on_cancel, on_closed
-        self.session = self.closed_sub = self.node = None
+        self.session = self.closed_sub = self.node = self.position = None
         self.count = 0
 
     def _request(self, method, make_args, callback, **options):
@@ -60,7 +60,7 @@ class Portal:
         self.bus.call(PORTAL, PORTAL_PATH, SCREENCAST, method, make_args(options),
                       None, Gio.DBusCallFlags.NONE, -1, None, done)
 
-    def open(self, cursor):
+    def open(self, cursor, types):
         def created(results):
             self.session = results["session_handle"]
             self.closed_sub = self.bus.signal_subscribe(
@@ -68,14 +68,15 @@ class Portal:
                 Gio.DBusSignalFlags.NONE, lambda *_: self.on_closed())
             self._request(
                 "SelectSources", lambda o: GLib.Variant("(oa{sv})", (self.session, o)), selected,
-                types=GLib.Variant("u", 1 | 2),  # écran | fenêtre
+                types=GLib.Variant("u", types),
                 cursor_mode=GLib.Variant("u", 2 if cursor else 1))
 
         def selected(_results):
             self._request("Start", lambda o: GLib.Variant("(osa{sv})", (self.session, "", o)), ready)
 
         def ready(results):
-            self.node = results["streams"][0][0]
+            self.node, details = results["streams"][0]
+            self.position = details.get("position")
             self.on_ready()
 
         self._request("CreateSession", lambda o: GLib.Variant("(a{sv})", (o,)), created,
@@ -103,11 +104,11 @@ class Segment(QObject):
     """Un fichier Matroska : une piste vidéo, puis une piste par source sonore."""
     done = Signal(str)  # message d'erreur, ou ""
 
-    def __init__(self, video, audio, path, bitrate):
+    def __init__(self, video, audio, path, bitrate, region=None):
         super().__init__()
         Gst.init(None)
         desc = (
-            f"{video} ! queue ! videoconvert ! videoscale add-borders=true ! videorate "
+            f"{video} ! queue ! videocrop name=crop ! videoconvert ! videoscale add-borders=true ! videorate "
             f"! capsfilter name=size caps=video/x-raw,format=I420,framerate={FPS}/1 "
             "! queue max-size-buffers=60 max-size-bytes=0 max-size-time=0 "
             "! openh264enc usage-type=screen complexity=low rate-control=bitrate "
@@ -119,6 +120,7 @@ class Segment(QObject):
                      f"! opusenc bitrate=128000 ! queue ! mux.audio_{i} ")
         self.pipeline = Gst.parse_launch(desc)
         self.pipeline.get_by_name("out").set_property("location", str(path))
+        self.region, self.crop = region, self.pipeline.get_by_name("crop")
         self.size_filter, self.size_known = self.pipeline.get_by_name("size"), False
         self.pipeline.get_by_name("video").get_static_pad("src").add_probe(
             Gst.PadProbeType.EVENT_DOWNSTREAM, self._on_event)
@@ -136,6 +138,14 @@ class Segment(QObject):
             (ok_w, w), (ok_h, h) = s.get_int("width"), s.get_int("height")
             if ok_w and ok_h:
                 self.size_known = True
+                if self.region:
+                    x, y, rw, rh = self.region
+                    left, top = min(w - 16, round(x * w)), min(h - 16, round(y * h))
+                    right, bottom = (max(0, min(size - at - 16, size - at - round(part * size)))
+                                     for size, at, part in ((w, left, rw), (h, top, rh)))
+                    for name, value in (("left", left), ("top", top), ("right", right), ("bottom", bottom)):
+                        self.crop.set_property(name, value)
+                    w, h = w - left - right, h - top - bottom
                 self.size_filter.set_property("caps", Gst.Caps.from_string(
                     f"video/x-raw,format=I420,framerate={FPS}/1,pixel-aspect-ratio=1/1,"
                     f"width={max(16, w & ~1)},height={max(16, h & ~1)}"))
@@ -171,6 +181,8 @@ class Segment(QObject):
 
 class LinuxRecorder(QObject):
     started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
+    choosing = Signal(object)
+    region = None
 
     def __init__(self, options, folder):
         super().__init__()
@@ -191,10 +203,23 @@ class LinuxRecorder(QObject):
 
     def begin(self):
         try:
-            self.portal = Portal(self.resume, self._fail, self.stop)
-            self.portal.open(self.options.cursor)
+            zone = self.options.area == "region"
+            self.portal = Portal(self._choose if zone else self.resume, self._fail, self.stop)
+            self.portal.open(self.options.cursor, 2 if self.options.area == "window" else 1)
         except GLib.Error as e:
             self._fail(e.message)
+
+    def _choose(self):
+        self.choosing.emit(self.portal.position)
+
+    def record_region(self, region, _screen):
+        self.region = region
+        self.resume()
+
+    def cancel(self):
+        self.ending = True
+        self.portal.close()
+        self._fail("")
 
     def _video(self):
         self.fd = self.portal.remote()
@@ -214,7 +239,7 @@ class LinuxRecorder(QObject):
             self.index += 1
             self.segment = Segment(self._video(), self._audio(),
                                    self.raw / f"segment_{self.index:03}.mkv",
-                                   BITRATES[self.options.quality])
+                                   BITRATES[self.options.quality], self.region)
         except (GLib.Error, OSError) as e:
             self._close_fd()
             self.last_error = str(e)

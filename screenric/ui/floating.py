@@ -91,10 +91,19 @@ class ControlBar(Floating):
         b.installEventFilter(self)
         return b
 
-    def appear(self):
-        area = QGuiApplication.primaryScreen().availableGeometry()
+    def appear(self, zone=None):
+        """Au bord de l'écran ; à côté de la zone filmée s'il y en a une, pour ne pas s'y voir."""
+        screen = (QGuiApplication.screenAt(zone.center()) if zone else None) or QGuiApplication.primaryScreen()
+        area = screen.availableGeometry()
         self.adjustSize()
-        self.move(area.right() - self.width() - 8, area.center().y() - self.height() // 2)
+        x, y = area.right() - self.width() - 8, area.center().y() - self.height() // 2
+        if zone:
+            y = max(area.top(), min(zone.center().y() - self.height() // 2, area.bottom() - self.height()))
+            if zone.right() + 14 + self.width() <= area.right():
+                x = zone.right() + 14
+            elif zone.left() - 14 - self.width() >= area.left():
+                x = zone.left() - 14 - self.width()
+        self.move(x, y)
         self.setWindowOpacity(0.45)
         self.show()
         if sys.platform == "win32":  # Windows sait exclure la barre de la vidéo
@@ -146,6 +155,13 @@ class WebcamBubble(Floating):
         self.move(area.left() + 32, area.bottom() - self.height() - 32)
         self.show()
         self.camera.start()
+
+    def settle(self, zone):
+        """Se pose dans la zone filmée, sans en dépasser."""
+        size = max(80, min(self.width(), zone.width() // 3, zone.height() // 2))
+        self.resize(size, size)
+        self.move(zone.left() + 16, zone.bottom() - size - 16)
+        self.raise_()
 
     def _frame(self, frame):
         self.image = frame.toImage()

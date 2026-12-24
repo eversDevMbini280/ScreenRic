@@ -121,6 +121,7 @@ def test_record_button_transforms(tmp_path, monkeypatch):
 
     class FakeRecorder(QObject):
         started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
+        choosing = Signal(object)
 
         def begin(self):
             self.started.emit()
@@ -507,3 +508,84 @@ def test_photos_become_clips(editor, monkeypatch, tmp_path):
     assert clips[3].duration == pytest.approx(6.0)
     editor.undo()
     assert len(editor.project.clips) == 2
+
+
+def test_zone_can_be_drawn_resized_and_keeps_its_shape():
+    from screenric.ui.region import Selector
+    app = QApplication.instance() or QApplication([])
+    s = Selector(app.primaryScreen())
+    s.appear()
+    wait(lambda: s.width() > 400)
+    W, H = s.width(), s.height()
+    s.set_zone(s.zone.__class__(W - 80, H - 80, 70, 70))
+    drag(s, QPoint(40, 60), QPoint(240, 210))  # hors de la zone : on en trace une nouvelle
+    assert (round(s.zone.x()), round(s.zone.width()), round(s.zone.height())) == (40, 200, 150)
+    drag(s, s.zone.bottomRight().toPoint(), QPoint(300, 260))
+    assert (round(s.zone.width()), round(s.zone.height())) == (260, 200)
+    drag(s, s.zone.center().toPoint(), s.zone.center().toPoint() + QPoint(30, 20))
+    assert (round(s.zone.x()), round(s.zone.y())) == (70, 80)
+    s.set_ratio(16 / 9)
+    drag(s, s.zone.bottomRight().toPoint(), QPoint(420, 300))
+    assert s.zone.width() / s.zone.height() == pytest.approx(16 / 9, rel=0.01)
+    assert s.rect().contains(s.zone.toAlignedRect())
+    got = []
+    s.picked.connect(got.append)
+    QTest.keyClick(s, Qt.Key_Return)
+    assert got[0] == pytest.approx((s.zone.x() / W, s.zone.y() / H, s.zone.width() / W, s.zone.height() / H))
+    s.close()
+    again = Selector(app.primaryScreen())  # la dernière zone est proposée à nouveau
+    again.appear()
+    assert again.fractions() == pytest.approx(got[0], abs=0.01)
+    refused = []
+    again.cancelled.connect(lambda: refused.append(1))
+    QTest.keyClick(again, Qt.Key_Escape)
+    again.close()
+    assert refused == [1]
+
+
+@pytest.mark.parametrize("answer", ["accept", "cancel"])
+def test_recording_a_zone_from_the_home_page(tmp_path, monkeypatch, answer):
+    from PySide6.QtCore import QObject, Signal
+
+    from screenric.ui import home, main
+    asked = []
+
+    class FakeRecorder(QObject):
+        started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
+        choosing = Signal(object)
+
+        def begin(self):
+            self.choosing.emit((0, 0))
+
+        def record_region(self, region, screen):
+            asked.append(region)
+            self.started.emit()
+
+        def cancel(self):
+            self.failed.emit("")
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    for module in (home, main):
+        monkeypatch.setattr(module, "library", lambda: tmp_path)
+        monkeypatch.setattr(module, "free_space", lambda _p: 10**11)
+    monkeypatch.setattr(main.capture, "create", lambda *_: FakeRecorder())
+    window = main.MainWindow()
+    window.home.checks["webcam"].setChecked(False)
+    window.show()
+    window.home.areas["region"].click()
+    assert window.home.options().area == "region"
+    window.record()
+    wait(lambda: window.selector and window.selector.isVisible())
+    getattr(window.selector, answer)()
+    if answer == "accept":
+        wait(lambda: window.home.record.state == "recording")
+        assert len(asked) == 1 and window.frame.isVisible()
+        assert not window.bar.geometry().intersects(window.zone) or window.zone.width() > 600
+        assert window.frame.geometry().contains(window.zone)
+        window.recorder.failed.emit("")
+    wait(lambda: window.recorder is None)
+    assert window.frame is None and window.isVisible() and not any(tmp_path.iterdir())
+    window.home.areas["screen"].click()
+    window.home.options()
+    window.home.settings.sync()
+    window.close()

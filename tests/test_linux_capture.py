@@ -50,3 +50,34 @@ def test_pause_resume_makes_two_clean_segments(tmp_path, monkeypatch):
     assert p.size == (1364, 766)
     assert all(s.tracks == ["mic", "system"] for s in p.sources)
     assert 3.4 < p.duration < 4.6  # la pause ne compte pas
+
+
+def test_only_the_chosen_zone_is_recorded(tmp_path, monkeypatch):
+    """Un écran vert avec un rectangle rouge : on ne filme que le rouge."""
+    import numpy as np
+
+    from screenric import ffmpeg
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    linux.Gst.init(None)
+    if not linux.Gst.ElementFactory.find("openh264enc"):
+        pytest.skip("openh264enc absent")
+    monkeypatch.setattr(linux.LinuxRecorder, "_video", lambda s: (
+        "videotestsrc is-live=true pattern=red ! video/x-raw,format=BGRx,width=400,height=300 "
+        "! videobox name=video left=-200 top=-100 right=-400 bottom=-200 fill=green"))
+    rec = linux.LinuxRecorder(Options(mic=False, system=False, area="region"), tmp_path)
+    rec.portal = FakePortal()
+    loop, errors = QEventLoop(), []
+    rec.finished.connect(loop.quit)
+    rec.failed.connect(lambda e: (errors.append(e), loop.quit()))
+    QTimer.singleShot(1500, rec.stop)
+    QTimer.singleShot(20000, loop.quit)
+    rec.record_region((0.2, 1 / 6, 0.4, 0.5), None)
+    loop.exec()
+    assert not errors
+    video = tmp_path / "raw" / "segment_001.mkv"
+    info = ffmpeg.probe(video)
+    assert (info["width"], info["height"]) == (400, 300)
+    raw = ffmpeg.run("-i", video, "-frames:v", 1, "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+    image = np.frombuffer(raw, np.uint8).reshape(300, 400, 3).astype(int)
+    edges = np.concatenate([image[2], image[-3], image[:, 2], image[:, -3]])
+    assert (edges[:, 0] > 150).all() and (edges[:, 1] < 90).all()

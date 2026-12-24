@@ -84,7 +84,7 @@ class Splash(QWidget):
 
         for text, y, size, weight, alpha, start in (
                 ("ScreenRic", 158, 26, QFont.DemiBold, 255, 0.45),
-                (f"par {AUTHOR}", 196, 13, QFont.Normal, 215, 0.6)):
+                (AUTHOR, 196, 14, QFont.Bold, 255, 0.6)):
             k = self._since(start)
             font = QFont(self.font())
             font.setPixelSize(size)

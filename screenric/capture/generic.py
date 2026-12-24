@@ -47,7 +47,9 @@ class AudioThread(threading.Thread):
 
 class GenericRecorder(QObject):
     started, paused, finished, failed = Signal(), Signal(), Signal(), Signal(str)
+    choosing = Signal(object)
     _muxed = Signal(str)
+    region = screen = None
 
     def __init__(self, options, folder):
         super().__init__()
@@ -57,14 +59,41 @@ class GenericRecorder(QObject):
 
     def begin(self):
         # Laisse à la fenêtre principale le temps de se réduire.
-        QTimer.singleShot(400, self.resume)
+        QTimer.singleShot(400, self._choose if self.options.area == "region" else self.resume)
+
+    def _choose(self):
+        self.choosing.emit(None)
+
+    def record_region(self, region, screen):
+        # Position en vrais pixels : Windows compte ainsi, quelle que soit la mise à l'échelle.
+        origin, ratio = screen.geometry(), screen.devicePixelRatio()
+        x, y, w, h = region
+        self.region = region
+        self.screen = (origin.x() + round(x * origin.width() * ratio), origin.y() + round(y * origin.height() * ratio),
+                       round(w * origin.width() * ratio) & ~1, round(h * origin.height() * ratio) & ~1)
+        self.resume()
+
+    def cancel(self):
+        self.ending = True
+        self.failed.emit("")
 
     def _input(self):
         cursor = int(self.options.cursor)
         if sys.platform == "win32":
-            return ["-f", "gdigrab", "-framerate", 30, "-draw_mouse", cursor, "-i", "desktop"]
+            place = []
+            if self.screen:
+                x, y, w, h = self.screen
+                place = ["-offset_x", x, "-offset_y", y, "-video_size", f"{w}x{h}"]
+            return ["-f", "gdigrab", "-framerate", 30, "-draw_mouse", cursor, *place, "-i", "desktop"]
         return ["-f", "avfoundation", "-framerate", 30, "-capture_cursor", cursor,
                 "-i", "Capture screen 0:none"]
+
+    def _crop(self):
+        """macOS filme toujours l'écran entier : la zone est découpée ensuite."""
+        if self.region and sys.platform != "win32":
+            x, y, w, h = self.region
+            return f"crop=iw*{w:.5f}:ih*{h:.5f}:iw*{x:.5f}:ih*{y:.5f},"
+        return ""
 
     def resume(self):
         if self.process or self.busy or self.ending:
@@ -74,7 +103,7 @@ class GenericRecorder(QObject):
         self.base = self.raw / f"segment_{self.index:03}"
         rate = BITRATES[self.options.quality]
         args = [ffmpeg.exe(), "-hide_banner", "-loglevel", "error", "-y", *self._input(),
-                "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264",
+                "-vf", self._crop() + "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264",
                 "-preset", "ultrafast", "-b:v", rate, "-g", 60, f"{self.base}.video.mkv"]
         self.stop_event = threading.Event()
         self.threads = [AudioThread(n, Path(f"{self.base}.{n}.wav"), self.stop_event)

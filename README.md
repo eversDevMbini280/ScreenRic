@@ -1,41 +1,87 @@
 <div align="center">
 
+<img src="docs/splash.png" width="400" alt="ScreenRic splash screen, by MUPUNU InformatiX">
+
 # ScreenRic
 
-**Enregistre ton écran, ta voix et le son du PC. Monte ta vidéo au même endroit.**
+**Record your screen with all of its sound. Edit the video in the same window.**
 
-Gratuit, libre, et tout reste sur ta machine.
+Free, open source, light, and everything stays on your computer.
 
-[English](README.en.md) · [Installer](#installer) · [Contribuer](CONTRIBUTING.md)
+[Why it exists](#why-it-exists) · [Features](#what-you-can-do) · [Install](#install) · [How it works](#how-it-works) · [Join in](#join-in) · [Français](README.fr.md)
 
-![Éditeur de ScreenRic](docs/editor.png)
+![Editing a title in ScreenRic](docs/editor.png)
 
 </div>
 
-Beaucoup d'enregistreurs d'écran oublient le son du PC, ou le mélangent à ta voix pour de bon.
-ScreenRic garde **deux pistes séparées** : tu peux baisser la musique sans toucher à ta voix, ou
-nettoyer ton micro sans abîmer le reste.
+## Why it exists
 
-## Ce que tu peux faire
+ScreenRic was born out of frustration. On Ubuntu, I would record my screen, play the video back, and
+the sound was gone. The demo was there, my explanation was not.
 
-- **Enregistrer** l'écran ou une fenêtre, avec le micro, le son du PC et ta webcam dans une bulle.
-- **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
-- **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
-- **Améliorer ta voix** en un clic : moins de bruit de fond, plus de clarté, un volume régulier.
-- **Habiller** : titres animés (24 animations), 18 styles prêts, 110 polices libres (et les tiennes),
-  contours, étiquettes, cartons, photos.
-- **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
-- **Travailler le son** : musique, volume et fondus tirés à la souris, micro et son du PC réglés à part.
-- **Suivre le rythme** : les temps de la musique sont trouvés tout seuls, et les coupes se calent dessus.
-- **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
+So I built the recorder I wanted: one that **keeps the sound**, both my voice and what the computer is
+playing, and lets me finish the video without opening a second, heavier program.
 
-![Accueil de ScreenRic](docs/home.png)
+**The goal:** press record, talk, stop, tidy up, share. On an ordinary computer, with no account, no
+watermark and no upload.
 
-## Installer
+## What you can do
 
-### Linux
+### Record exactly what you need
 
-Testé sur Ubuntu 26.04 (GNOME, Wayland).
+The whole screen, one window, or **just the area you draw**. Move it, resize it, or lock it to 16:9,
+9:16 or a square. Your microphone and the computer's sound go to **two separate tracks**, so you can turn
+the music down without touching your voice.
+
+![Drawing the area to record](docs/region.png)
+
+A small floating bar lets you pause, resume and stop. A webcam bubble can sit on top of the picture.
+
+### Edit without leaving
+
+- **Cut** with split, trim, delete, reorder and undo. Your original recording is never modified.
+- **Clean up your voice** in one click: less background noise, more clarity, even volume.
+- **Add titles** with 24 animations, 18 ready-made styles and 110 free fonts, plus your own.
+- **Add** music, photos, title cards and other videos.
+- **Shape the sound** by dragging volume and fades straight on the timeline.
+- **Export** to MP4 in the original size, Full HD or vertical 9:16.
+
+### Cut to the beat
+
+ScreenRic finds the beats in your music, shows them as dots, and lines your cuts up with them.
+
+![Cuts lined up with the beats of the music](docs/beat.png)
+
+### 66 transitions
+
+The preview and the exported video are drawn by the same code, so you get what you saw.
+
+![The 66 transitions](docs/transitions.jpg)
+
+### Find your videos again
+
+![The home screen, with recording choices and saved videos](docs/home.png)
+
+## Which systems does it run on?
+
+ScreenRic is built and used on **Ubuntu 26.04** (GNOME, Wayland). The Windows and macOS code is written,
+but **nobody has recorded with it on a real machine yet**. If you have one, trying it is the most useful
+thing you can do for this project.
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Whole screen | Yes | Needs testing | Needs testing |
+| Chosen area | New | Needs testing | Needs testing |
+| One window | Yes | Not yet | Not yet |
+| Microphone | Yes | Needs testing | Needs testing |
+| Computer sound | Yes | Needs testing | No (needs a virtual audio driver) |
+| Editing and export | Yes | Needs testing | Needs testing |
+
+The interface is in French for now. Translating it is a great first contribution.
+
+## Install
+
+**Linux**
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git
@@ -43,13 +89,11 @@ cd ScreenRic
 ./install.sh
 ```
 
-ScreenRic apparaît ensuite dans tes applications. Pour le retirer : `./install.sh --remove`.
+ScreenRic then shows up in your applications. If a system package is missing, the script prints the
+command that installs it (for Ubuntu and Debian). To remove the app, run `./install.sh --remove`; your
+videos stay where they are.
 
-### Windows et macOS
-
-Le montage et l'export utilisent le même code partout. **La capture y est expérimentale** : elle est
-écrite, mais n'a pas encore été essayée sur de vraies machines. Si tu en as une, ton retour est précieux.
-Il faut Python 3.10 ou plus récent.
+**Windows and macOS** (experimental, Python 3.10 or newer)
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git
@@ -58,53 +102,67 @@ pip install .
 python -m screenric
 ```
 
-## Où en est chaque système
+## How it works
 
-| | Linux | Windows | macOS |
-|---|---|---|---|
-| Écran entier | oui | à tester | à tester |
-| Une seule fenêtre | oui | pas encore | pas encore |
-| Micro | oui | à tester | à tester |
-| Son du PC | oui | à tester | non (pilote virtuel requis) |
-| Montage et export | oui | à tester | à tester |
+```mermaid
+flowchart LR
+  S[Screen, window or area] --> R[Recorder]
+  M[Microphone] --> R
+  P[Computer sound] --> R
+  R --> F[Original file, separate tracks]
+  F --> E[Editor and live preview]
+  E --> X[MP4]
+```
 
-## Raccourcis de l'éditeur
+1. **Capture.** On Linux, the desktop itself asks what you want to share, then PipeWire and GStreamer
+   record it. On Windows and macOS, FFmpeg does the job.
+2. **Edit.** The project only stores your decisions (cuts, titles, volumes). It never rewrites the recording.
+3. **Mix.** One audio mixer serves both the preview and the export.
+4. **Export.** FFmpeg writes the final MP4.
 
-| Touche | Action |
+It is written in Python with [Qt](https://doc.qt.io/qtforpython/), [FFmpeg](https://ffmpeg.org/),
+[GStreamer](https://gstreamer.freedesktop.org/), [PipeWire](https://pipewire.org/) and NumPy.
+
+## Good to know
+
+- On Linux, a full-screen recording also shows the floating bar. It fades when you are not using it.
+  When you record an area, the bar sits outside it if there is room.
+- When you record a single window, the webcam bubble is not in the video.
+- Recording stops by itself when only 1 GB of disk space is left.
+
+| Key | In the editor |
 |---|---|
-| `Espace` | Lecture ou pause |
-| `S` | Couper à la tête de lecture |
-| `Suppr` | Supprimer la sélection |
-| `←` `→` | Une image en arrière ou en avant (avec `Maj` : une seconde) |
-| `Ctrl` + molette | Zoomer dans la timeline |
-| `Ctrl+Z` / `Ctrl+Maj+Z` | Annuler / rétablir |
+| `Space` | Play or pause |
+| `S` | Split at the playhead |
+| `Delete` | Delete the selection |
+| `←` `→` | One frame back or forward (`Shift`: one second) |
+| `Ctrl` + wheel | Zoom the timeline |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
+| `F11` | Full screen |
 
-## Bon à savoir
+## Join in
 
-- Sous Linux, la barre flottante et la bulle webcam sont filmées si tu enregistres l'écran entier.
-  La barre devient presque transparente quand tu ne la survoles pas ; place-la dans un coin.
-- Si tu enregistres une seule fenêtre, la bulle webcam n'apparaît pas dans la vidéo.
-- L'enregistrement s'arrête tout seul quand il ne reste que 1 Go sur le disque.
-- Les projets sont dans `Vidéos/ScreenRic`.
+If your screen recorder has ever let you down, you already know what this project is about. You do not
+need to be an expert, and you do not need to write code.
 
-## Fais-en ta propre version
+- **Have Windows or a Mac?** Record ten seconds and [tell us what happened](https://github.com/eversDevMbini280/ScreenRic/issues). Even "it crashed" helps.
+- **Speak another language?** Help translate the interface.
+- **Design things?** Suggest a title style, an animation or a transition.
+- **Write Python?** Pick something below, or bring your own idea.
 
-Le code est court, en Python, et sous licence MIT : fork, change les couleurs, ajoute ta fonction,
-publie ta variante. Quelques chantiers ouverts :
+Open work:
 
-- [ ] Essayer et corriger la capture sous Windows et macOS
-- [ ] Sélection d'une zone de l'écran
-- [ ] Baisser la musique automatiquement quand tu parles
-- [ ] Sous-titres automatiques, en local
-- [ ] Interface en anglais et dans d'autres langues
-- [ ] Paquets prêts à l'emploi (Flatpak, .exe, .dmg)
+- [ ] Try and fix recording on Windows and macOS
+- [ ] English interface, then other languages
+- [ ] Automatic captions, computed on your own machine
+- [ ] Lower the music automatically while you speak
+- [ ] Zoom, speed and picture-in-picture
+- [ ] Ready-to-use packages (Flatpak, .exe, .dmg)
 
-Le [guide de contribution](CONTRIBUTING.md) explique comment démarrer.
+[CONTRIBUTING.md](CONTRIBUTING.md) gets you running in a few commands. Prefer to go your own way? Fork it,
+restyle it and publish your version. A star helps other people find the project.
 
-## Construit avec
+## Credits
 
-[Qt pour Python](https://doc.qt.io/qtforpython/), [FFmpeg](https://ffmpeg.org/),
-[GStreamer](https://gstreamer.freedesktop.org/) et [PipeWire](https://pipewire.org/).
-
-Développé par **MUPUNU InformatiX**. Licence [MIT](LICENSE) : tu peux tout modifier, en gardant la
-mention de copyright.
+Developed by **MUPUNU InformatiX**. The code is under the [MIT licence](LICENSE). The bundled fonts keep
+their own free licences, stored next to them in [screenric/fonts](screenric/fonts).

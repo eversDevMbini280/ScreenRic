@@ -15,6 +15,7 @@ from .editor import Editor
 from .floating import ControlBar, WebcamBubble
 from .glass import confirm, tell
 from .home import RESERVE, Home, free_space, library
+from .region import Frame, Selector, screen_at
 from .window import Shell
 
 
@@ -25,6 +26,7 @@ class MainWindow(QMainWindow):
         self.resize(1180, 700)
         self.setMinimumSize(QSize(960, 600))
         self.recorder = self.bar = self.bubble = self.editor = None
+        self.selector = self.frame = self.zone = None
         self.stack = QStackedWidget()
         self.setWindowFlag(Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)  # pour les coins arrondis
@@ -78,6 +80,7 @@ class MainWindow(QMainWindow):
         self.bar.pause_clicked.connect(self._toggle_pause)
         self.bar.stop_clicked.connect(self._stop)
         self.recorder.started.connect(self._started)
+        self.recorder.choosing.connect(self._choose)
         self.recorder.paused.connect(self._paused)
         self.recorder.finished.connect(self._finished)
         self.recorder.failed.connect(self._failed)
@@ -92,13 +95,34 @@ class MainWindow(QMainWindow):
             self.showMinimized()
             self.recorder.begin()
 
+    def _choose(self, position):
+        """Le bureau a donné l'écran : on y trace la zone à filmer."""
+        self.selector = Selector(screen_at(position, self.screen()))
+        self.selector.picked.connect(self._region)
+        self.selector.cancelled.connect(self._no_region)
+        self.selector.appear()
+
+    def _region(self, region):
+        screen, self.zone = self.selector.screen(), self.selector.on_screen()
+        self.selector.close()
+        self.frame = Frame(self.zone)
+        self.frame.show()
+        if self.bubble:
+            self.bubble.settle(self.zone)
+        # Le temps que le voile disparaisse vraiment de l'écran.
+        QTimer.singleShot(350, self, lambda: self.recorder and self.recorder.record_region(region, screen))
+
+    def _no_region(self):
+        self.selector.hide()
+        self.recorder.cancel()
+
     def _started(self):
         self.since = time.monotonic()
         self.home.set_state("recording")
         self.bar.set_paused(False)
         self.bar.pause.setEnabled(True)
         if not self.bar.isVisible():
-            self.bar.appear()
+            self.bar.appear(self.zone)
         self.clock.start()
 
     def _toggle_pause(self):
@@ -138,11 +162,11 @@ class MainWindow(QMainWindow):
 
     def _close_recording(self):
         self.clock.stop()
-        for w in (self.bar, self.bubble):
+        for w in (self.bar, self.bubble, self.selector, self.frame):
             if w:
                 w.close()
                 w.deleteLater()
-        self.bar = self.bubble = None
+        self.bar = self.bubble = self.selector = self.frame = self.zone = None
         if self.recorder:
             self.recorder.deleteLater()
             self.recorder = None

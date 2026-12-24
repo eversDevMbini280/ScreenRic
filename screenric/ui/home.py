@@ -22,6 +22,7 @@ SOURCES = (("mic", "mic", "Mon micro", True),
            ("system", "speaker", "Le son du PC", True),
            ("webcam", "video", "Ma webcam", False),
            ("cursor", "cursor", "Le curseur", True))
+AREAS = {"screen": "Écran", "window": "Fenêtre", "region": "Zone"}
 QUALITIES = (("light", "Légère", "Environ 1 Go par heure"),
              ("balanced", "Équilibrée", "Environ 2 Go par heure"),
              ("sharp", "Très nette", "Environ 4 Go par heure"))
@@ -132,6 +133,8 @@ class Home(Backdrop):
     def __init__(self):
         super().__init__()
         self.settings = QSettings("ScreenRic", "ScreenRic")
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocus()  # aucun bouton n'est encadré à l'ouverture
         row = QHBoxLayout(self)
         row.setContentsMargins(24, 14, 24, 42)
         row.setSpacing(24)
@@ -154,7 +157,25 @@ class Home(Backdrop):
         brand.addWidget(mark)
         brand.addWidget(label("ScreenRic", "title"), 1)
         box.addLayout(brand)
-        box.addSpacing(20)
+        box.addSpacing(16)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.area = QButtonGroup(self)
+        self.areas = {}
+        saved = self.settings.value("area", "screen")
+        for key in capture.AREAS:
+            b = QPushButton(AREAS[key], checkable=True, checked=key == saved)
+            b.setProperty("role", "segment")
+            b.setCursor(Qt.PointingHandCursor)
+            self.area.addButton(b)
+            self.areas[key] = b
+            row.addWidget(b, 1)
+        if not self.area.checkedButton():
+            self.areas["screen"].setChecked(True)
+        box.addWidget(QLabel("Ce que je filme"))
+        box.addSpacing(8)
+        box.addLayout(row)
+        box.addSpacing(16)
         grid = QGridLayout()
         grid.setSpacing(8)
         self.checks = {}
@@ -168,7 +189,7 @@ class Home(Backdrop):
             self.checks["webcam"].setEnabled(False)
             self.checks["webcam"].setText("Aucune webcam")
         box.addLayout(grid)
-        box.addSpacing(20)
+        box.addSpacing(16)
         box.addWidget(QLabel("Qualité de l'image"))
         box.addSpacing(8)
         segments = QHBoxLayout()
@@ -240,7 +261,7 @@ class Home(Backdrop):
         idle = state == "idle"
         for key, tile in self.checks.items():
             tile.setEnabled(idle and (key != "webcam" or bool(QMediaDevices.videoInputs())))
-        for b in self.quality.buttons():
+        for b in (*self.quality.buttons(), *self.area.buttons()):
             b.setEnabled(idle)
         for w in (self.list, self.open, self.remove):
             w.setEnabled(idle)
@@ -279,5 +300,7 @@ class Home(Backdrop):
             self.settings.setValue(key, tile.isChecked())
         quality = QUALITIES[self.quality.checkedId()][0]
         self.settings.setValue("quality", quality)
+        area = next(k for k, b in self.areas.items() if b.isChecked())
+        self.settings.setValue("area", area)
         return capture.Options(self.checks["mic"].isChecked(), self.checks["system"].isChecked(),
-                               self.checks["cursor"].isChecked(), quality)
+                               self.checks["cursor"].isChecked(), quality, area)

@@ -1,8 +1,10 @@
 import os
+import tempfile
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # les tests ne touchent pas aux vrais réglages
 
 from screenric import ffmpeg  # noqa: E402
 from screenric.project import Project  # noqa: E402
