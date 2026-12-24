@@ -55,6 +55,16 @@ QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
 QPushButton[role="segment"]:focus {{ border-color: {REC}; }}
 QPushButton[role="segment"]:disabled {{ color: {DIM}; }}
 QPushButton[role="segment"]:checked:disabled {{ background: {RAISED}; color: {MUTED}; }}
+QListWidget#fonts {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 10px; }}
+QListWidget#fonts::item {{ border-radius: 8px; margin: 2px; }}
+QListWidget#fonts::item:hover {{ background: {RAISED}; }}
+QListWidget#fonts::item:selected {{ background: {TEXT}; color: {BG}; }}
+QMenu {{ background: {SOLID}; border: 1px solid {LINE}; border-radius: 12px; padding: 5px; }}
+QMenu::item {{ padding: 7px 18px 7px 8px; border-radius: 8px; }}
+QMenu::item:selected {{ background: #3DFFFFFF; }}
+QMenu::item:disabled {{ color: {DIM}; }}
+QMenu::icon {{ padding-left: 8px; }}
+QMenu::separator {{ height: 1px; background: {LINE}; margin: 4px 8px; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QCheckBox {{ spacing: 12px; padding: 5px 0; background: transparent; }}
 QCheckBox:disabled {{ color: {DIM}; }}
@@ -111,6 +121,11 @@ SHAPES = {
     "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
     "speaker": '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11"/>',
     "cursor": '<path d="M5 4l5.5 15 2.3-6.2L19 10.5z"/>',
+    "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
+    "paste": '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/>',
+    "twice": '<rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/>',
+    "join": '<path d="M4 6l7 6-7 6zM20 6l-7 6 7 6z"/>',
+    "expand": '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
 }
 

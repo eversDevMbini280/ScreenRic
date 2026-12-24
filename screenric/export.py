@@ -1,9 +1,11 @@
 """Assemblage final avec FFmpeg."""
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from . import audio, ffmpeg
+from .titles import span
 
 FPS = 30
 FORMATS = {"original": "Taille d'origine", "1080p": "Full HD 1920 × 1080",
@@ -19,9 +21,11 @@ def output_size(project, fmt):
 
 
 def build(project, fmt, sharpen, wav, images, output):
-    """Arguments FFmpeg. `images` : PNG des cartons (par index) et des textes."""
+    """Arguments FFmpeg. `images` : PNG des cartons, et images des textes (voir `_text_images`)."""
     w, h = output_size(project, fmt)
     inputs, graph, labels = [], [], []
+    runs = []  # suites de morceaux sans transition : [étiquettes, images, transition, durée]
+    order = [i for i, c in enumerate(project.clips) if c.duration * FPS >= 1]
     begin = 0.0
     for i, c in enumerate(project.clips):
         # Compter en images entières évite tout décalage cumulé avec le son.
@@ -30,6 +34,10 @@ def build(project, fmt, sharpen, wav, images, output):
         if frames < 1:
             continue
         n = len(labels)
+        # Le morceau sortant garde sa dernière image le temps de la transition suivante.
+        follower = next((k for k in order if k > i), len(project.clips))
+        extra = round(project.transition_at(follower) * FPS)
+        lead = round(project.transition_at(i) * FPS) if n else 0
         if c.kind == "card":
             inputs += ["-loop", 1, "-framerate", FPS, "-i", images["card", i]]
             chain = f"[{n}:v]"
@@ -51,32 +59,65 @@ def build(project, fmt, sharpen, wav, images, output):
             else:
                 chain += f"{fit},pad={w}:{h}:-1:-1,"
         graph.append(f"{chain}setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone,"
-                     f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{n}]")
+                     f"trim=end_frame={frames + extra},setpts=PTS-STARTPTS[v{n}]")
         labels.append(f"[v{n}]")
+        if lead or not runs:
+            runs.append([[], 0, c.transition, lead])
+        runs[-1][0].append(f"[v{n}]")
+        runs[-1][1] += frames
     count = len(labels)
-    graph.append(f"{''.join(labels)}concat=n={count}:v=1:a=0[base0]")
-    last = 0
+    total = 0
+    for k, (parts, frames, name, lead) in enumerate(runs):
+        graph.append(f"{''.join(parts)}concat=n={len(parts)}:v=1:a=0,fps={FPS},settb=1/{FPS}[r{k}]")
+        if k:
+            graph.append(f"[x{k - 1}][r{k}]xfade=transition={name}:duration={lead / FPS:.4f}:"
+                         f"offset={total / FPS:.4f},settb=1/{FPS}[x{k}]")
+        else:
+            graph.append(f"[r{k}]null[x{k}]")
+        total += frames
+    graph.append(f"[x{len(runs) - 1}]null[base0]")
+    last, used = 0, count
     for k, t in enumerate(project.texts):
-        length = min(t.duration, project.duration - t.start)
-        if length <= 0 or not t.text.strip():
+        if ("text", k) not in images:
             continue
-        fade = min(0.3, length / 3)
-        inputs += ["-loop", 1, "-framerate", FPS, "-t", f"{length:.3f}", "-i", images["text", k]]
-        graph.append(f"[{count + last}:v]format=rgba,fade=in:d={fade:.3f}:alpha=1,"
-                     f"fade=out:st={length - fade:.3f}:d={fade:.3f}:alpha=1,"
+        parts = []
+        for source, frames in images["text", k]:
+            loop = ["-loop", 1] if "%" not in str(source) else []
+            inputs += [*loop, "-framerate", FPS, "-t", f"{frames / FPS:.4f}", "-i", source]
+            parts.append(f"[{used}:v]")
+            used += 1
+        graph.append(f"{''.join(parts)}concat=n={len(parts)}:v=1:a=0,format=rgba,"
                      f"setpts=PTS+{t.start:.4f}/TB[t{k}]")
         graph.append(f"[base{last}][t{k}]overlay=eof_action=pass[base{last + 1}]")
         last += 1
     return ffmpeg.command(
         "-loglevel", "error", *inputs, "-i", wav, "-filter_complex", ";".join(graph),
-        "-map", f"[base{last}]", "-map", f"{count + last}:a", "-r", FPS,
+        "-map", f"[base{last}]", "-map", f"{used}:a", "-r", FPS,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", 20, "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-progress", "pipe:1", output)
 
 
+def _text_images(item, length, size, folder, draw):
+    """Suite de (image ou série d'images, nombre d'images) : entrée, texte posé, sortie."""
+    item = replace(item, duration=length)
+    total, moving = max(1, round(length * FPS)), min(round(span(item) * FPS), round(length * FPS) // 2)
+    first = moving if item.anim_in != "none" else 0
+    final = moving if item.anim_out != "none" else 0
+    parts = []
+    for name, begin, frames in (("in", 0, first), ("out", total - final, final)):
+        for f in range(frames):
+            draw(item, size, folder / f"{name}{f:03}.png", (begin + f + 0.5) / FPS)
+        if frames:
+            parts.append((folder / f"{name}%03d.png", frames))
+    if total > first + final:
+        draw(item, size, folder / "hold.png")
+        parts.insert(1 if first else 0, (folder / "hold.png", total - first - final))
+    return parts
+
+
 def export(project, output, fmt="original", sharpen=False, draw=None,
            progress=lambda f: None, cancelled=lambda: False):
-    """Appel bloquant. `draw(item, taille, chemin)` dessine un carton ou un texte en PNG."""
+    """Appel bloquant. `draw(item, taille, chemin[, instant])` dessine un carton ou un texte."""
     if not project.clips:
         raise ValueError("La timeline est vide.")
     output = Path(output)
@@ -86,11 +127,17 @@ def export(project, output, fmt="original", sharpen=False, draw=None,
         tmp = Path(tmp)
         audio.write_wav(project, audio.prepare(project), tmp / "mix.wav")
         size, images = output_size(project, fmt), {}
-        for kind, items in (("card", project.clips), ("text", project.texts)):
-            for i, item in enumerate(items):
-                if kind == "text" or item.kind == "card":
-                    images[kind, i] = tmp / f"{kind}{i}.png"
-                    draw(item, size, images[kind, i])
+        for i, c in enumerate(project.clips):
+            if c.kind == "card":
+                images["card", i] = tmp / f"card{i}.png"
+                draw(c, size, images["card", i])
+        for i, t in enumerate(project.texts):
+            length = min(t.duration, project.duration - t.start)
+            if length > 0 and t.text.strip():
+                if cancelled():
+                    raise Cancelled
+                (tmp / f"text{i}").mkdir()
+                images["text", i] = _text_images(t, length, size, tmp / f"text{i}", draw)
         with open(tmp / "log", "w+b") as log:
             p = subprocess.Popen(build(project, fmt, sharpen, tmp / "mix.wav", images, partial),
                                  stdout=subprocess.PIPE, stderr=log, text=True, **ffmpeg.FLAGS)

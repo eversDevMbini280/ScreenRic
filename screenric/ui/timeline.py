@@ -1,6 +1,6 @@
 """La timeline : dessin des pistes et manipulation à la souris."""
 import numpy as np
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -56,9 +56,10 @@ class Headers(QWidget):
 
 class Timeline(QWidget):
     seeked = Signal(float)
-    selected = Signal(object)  # ("clip" | "text" | "music", index) ou None
+    selected = Signal(object)  # ("clip" | "text" | "music" | "cut", index) ou None
     edited = Signal()
     zoomed = Signal(float, float)
+    menu = Signal(QPoint)  # menu du bloc sélectionné
 
     def __init__(self, project):
         super().__init__()
@@ -104,39 +105,76 @@ class Timeline(QWidget):
             yield "clip", i, QRectF(self.x(begin), y, c.duration * self.scale, h)
             begin += c.duration
         for kind, items in (("text", self.project.texts), ("music", self.project.music)):
-            y, h = row_top(kind)
             for i, t in enumerate(items):
+                y, h = row_top(kind if kind == "text" else t.track)
                 yield kind, i, QRectF(self.x(t.start), y, t.duration * self.scale, h)
 
+    def cuts(self):
+        """(index du morceau entrant, centre du bouton de transition)"""
+        y, h = row_top("clip")
+        begin = 0.0
+        for i, c in enumerate(self.project.clips):
+            if i and min(c.duration, self.project.clips[i - 1].duration) * self.scale > 26:
+                yield i, QPointF(self.x(begin), y + h / 2)
+            begin += c.duration
+
+    def dots(self):
+        """Petit bouton « … » du bloc sélectionné : ouvre son menu au clic gauche."""
+        for kind, i, r in self.items():
+            if self.selection == (kind, i) and r.width() > 44:
+                return QRectF(r.right() - 30, r.top() + 4, 22, 14)
+        return None
+
     def hit(self, pos):
+        for i, c in self.cuts():
+            if (pos - c).manhattanLength() < 13:
+                return "cut", i, "button"
         for kind, i, r in reversed(list(self.items())):
             if r.adjusted(-2, 0, 2, 0).contains(pos):
                 edge = min(EDGE, r.width() / 4)
                 zone = "left" if pos.x() < r.left() + edge else \
                     "right" if pos.x() > r.right() - edge else "body"
                 return kind, i, zone
+        for name in ("mic", "system"):  # le son encore attaché désigne son morceau
+            y, h = row_top(name)
+            if y <= pos.y() <= y + h and LEAD <= pos.x() <= self.x(self.project.duration):
+                i = self.project.locate(self.time(pos.x()))[0]
+                if i >= 0 and self.project.clips[i].kind == "video" and not self.project.clips[i].detached:
+                    return "clip", i, "sound"
         return None
 
     # ---- souris --------------------------------------------------------
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
+        if (dots := self.dots()) and dots.adjusted(-4, -4, 4, 4).contains(e.position()):
+            self.menu.emit(e.globalPosition().toPoint())
+            return
         hit = self.hit(e.position()) if e.position().y() > RULER else None
+        if hit and hit[2] == "button":
+            # Un clic choisit la transition ; glisser raccourcit le morceau de ce côté.
+            i, x = hit[1], e.position().x()
+            left = x < self.x(self.project.clip_start(i))
+            self.drag = {"hit": ("clip", i - 1, "right") if left else ("clip", i, "left"), "x": x,
+                         "state": self.project.state(), "active": False, "cut": i}
+            return
         if hit:
             self.select(hit[:2])
-            self.drag = {"hit": hit, "x": e.position().x(), "state": self.project.state(),
-                         "active": False}
+            if hit[2] != "sound":
+                self.drag = {"hit": hit, "x": e.position().x(), "state": self.project.state(),
+                             "active": False}
         else:
             self.select(None)
             self.drag = {"hit": None}
-        if not hit or hit[2] == "body":
+        if not hit or hit[2] in ("body", "sound"):
             self.seeked.emit(self.time(e.position().x()))
 
     def mouseMoveEvent(self, e):
         x = e.position().x()
         if not self.drag:
             hit = self.hit(e.position())
-            self.setCursor(Qt.SizeHorCursor if hit and hit[2] != "body" else Qt.ArrowCursor)
+            self.setCursor({"left": Qt.SizeHorCursor, "right": Qt.SizeHorCursor,
+                            "button": Qt.PointingHandCursor}.get(hit and hit[2], Qt.ArrowCursor))
             return
         if not self.drag["hit"]:
             self.seeked.emit(self.time(x))
@@ -167,11 +205,14 @@ class Timeline(QWidget):
             t = (self.project.texts if kind == "text" else self.project.music)[i]
             total = self.project.duration
             if zone == "right":
-                longest = total - t.start if kind == "text" else min(total - t.start, t.length)
+                longest = total - t.start if kind == "text" else min(total - t.start, t.length - t.offset)
                 t.duration = max(0.3, min(t.duration + delta, longest))
-            elif zone == "left" and kind == "text":
-                end = t.start + t.duration
-                t.start = max(0.0, min(t.start + delta, end - 0.3))
+            elif zone == "left":
+                end, old = t.start + t.duration, t.start
+                first = 0.0 if kind == "text" else max(0.0, t.start - t.offset)
+                t.start = max(first, min(t.start + delta, end - 0.3))
+                if kind == "music":
+                    t.offset += t.start - old
                 t.duration = end - t.start
             else:
                 t.start = max(0.0, min(t.start + delta, max(0.0, total - min(t.duration, 0.3))))
@@ -182,6 +223,8 @@ class Timeline(QWidget):
         drop, self.drop = self.drop, None
         self.setCursor(Qt.ArrowCursor)
         if not drag or not drag.get("active"):
+            if drag and "cut" in drag:
+                self.select(("cut", drag["cut"]))
             return
         kind, i, zone = drag["hit"]
         if kind == "clip" and zone == "body" and drop is not None:
@@ -191,6 +234,14 @@ class Timeline(QWidget):
                 self.select(("clip", target))
         self.relayout()
         self.edited.emit()
+
+    def contextMenuEvent(self, e):
+        hit = self.hit(QPointF(e.pos())) if e.pos().y() > RULER else None
+        if hit and self.selection != hit[:2]:
+            self.select(hit[:2])
+        elif not hit:
+            self.select(None)
+        self.menu.emit(e.globalPos())
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
@@ -212,6 +263,19 @@ class Timeline(QWidget):
                     p.setPen(QPen(QColor(theme.TEXT), 2))
                     p.setBrush(Qt.NoBrush)
                     p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5)
+        for i, c in self.cuts():
+            chosen, active = self.selection == ("cut", i), self.project.clips[i].transition
+            p.setPen(QPen(QColor(theme.TEXT), 2 if chosen else 1))
+            p.setBrush(QColor(theme.DEEP if active else theme.SOLID))
+            p.drawEllipse(c, 10, 10)
+            theme.icon("join" if active else "plus").paint(p, int(c.x()) - 6, int(c.y()) - 6, 13, 13)
+        if dots := self.dots():
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.SOLID))
+            p.drawRoundedRect(dots, 7, 7)
+            p.setBrush(QColor(theme.TEXT))
+            for k in (-1, 0, 1):
+                p.drawEllipse(dots.center() + QPointF(k * 5, 0), 1.5, 1.5)
         if self.drop is not None:
             x = self.x(self.project.clip_start(self.drop))
             y, h = row_top("clip")
@@ -268,13 +332,13 @@ class Timeline(QWidget):
             p.restore()
         for name, color in (("mic", theme.MIC), ("system", theme.SYSTEM)):
             wave = self.waves.get((c.source, name))
-            if wave is not None:
+            if wave is not None and not c.detached:
                 y, h = row_top(name)
                 row = QRectF(r.left(), y, r.width(), h)
                 self._block(p, row, theme.SURFACE)
-                self._wave(p, row, view, wave, c.start, color, self.project.mix[name])
+                self._wave(p, row, view, wave, c.start, color, self.project.mix[name], c)
 
-    def _wave(self, p, r, view, wave, offset, color, volume):
+    def _wave(self, p, r, view, wave, offset, color, volume, item):
         p.setPen(QPen(QColor(color), 1))
         a, b = int(max(r.left() + 1, view.left())), int(min(r.right() - 1, view.right()))
         if b <= a or not len(wave):
@@ -283,10 +347,13 @@ class Timeline(QWidget):
         at = lambda x: ((offset + (x - r.left()) / self.scale) * PEAKS).astype(int)
         starts, ends = at(xs), at(xs + 2)
         middle, half = r.center().y(), r.height() / 2 - 3
-        gain = (volume / 100) ** 2
-        for x, s, e in zip(xs, starts, ends, strict=True):
+        gain = (volume / 100 * item.volume / 100) ** 2
+        t = (xs - r.left()) / self.scale  # la forme d'onde suit les fondus
+        shape = np.minimum(t / max(item.fade_in, 1e-3), (item.duration - t) / max(item.fade_out, 1e-3))
+        gains = np.clip(shape, 0, 1) * gain
+        for x, s, e, g in zip(xs, starts, ends, gains, strict=True):
             if s < len(wave):
-                level = min(1.0, float(wave[s:max(e, s + 1)].max()) * gain) ** 0.6
+                level = min(1.0, float(wave[s:max(e, s + 1)].max()) * float(g)) ** 0.6
                 h = max(0.5, level * half)
                 p.drawLine(int(x), int(middle - h), int(x), int(middle + h))
 
@@ -296,8 +363,8 @@ class Timeline(QWidget):
 
     def _draw_music(self, p, i, r, view):
         m = self.project.music[i]
-        self._block(p, r, theme.SURFACE)
-        if (wave := self.waves.get(("music", m.path))) is not None:
-            self._wave(p, r, view, wave, 0.0, theme.MUSIC, self.project.mix["music"])
-
-
+        self._block(p, r, theme.RAISED if m.track != "music" else theme.SURFACE)
+        key = ("music", m.path) if m.track == "music" else (m.source, m.track)
+        if (wave := self.waves.get(key)) is not None:
+            color = {"mic": theme.MIC, "system": theme.SYSTEM}.get(m.track, theme.MUSIC)
+            self._wave(p, r, view, wave, m.offset, color, self.project.mix[m.track], m)

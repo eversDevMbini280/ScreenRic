@@ -1,7 +1,7 @@
 """Modèle d'un projet : sources, morceaux, textes et sons. Aucune dépendance à Qt."""
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from . import ffmpeg
@@ -26,6 +26,12 @@ class Clip:
     start: float = 0.0
     end: float = 0.0
     text: str = ""
+    transition: str = ""  # depuis le morceau précédent, voir transitions.py
+    transition_time: float = 0.6
+    volume: int = 100  # son du morceau
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+    detached: bool = False  # son séparé : il vit alors dans Project.music
 
     @property
     def duration(self):
@@ -39,14 +45,38 @@ class Text:
     duration: float = 3.0
     position: str = "bottom"  # top | center | bottom
     size: int = 6  # % de la hauteur de l'image
+    font: str = ""  # vide : celle de l'application
+    bold: bool = True
+    italic: bool = False
+    color: str = "#FBF7FF"
+    opacity: int = 100
+    outline: int = 0  # épaisseurs en % de la taille des lettres
+    outline_color: str = "#000000"
+    shadow: bool = False
+    box: bool = True  # étiquette derrière le texte
+    box_color: str = "#150F26"
+    box_opacity: int = 84
+    box_radius: int = 25
+    box_border: int = 0
+    box_border_color: str = "#FFFFFF"
+    anim_in: str = "fade"  # voir titles.ANIMATIONS
+    anim_out: str = "fade"
+    anim_time: float = 0.3
 
 
 @dataclass
 class Music:
+    """Un son posé sur la timeline : musique ajoutée, ou son séparé de sa vidéo."""
     path: str
     start: float
     length: float  # durée du fichier
     duration: float  # durée utilisée
+    offset: float = 0.0  # point de départ dans le fichier
+    track: str = "music"  # "mic" ou "system" pour un son séparé
+    source: int = -1
+    volume: int = 100
+    fade_in: float = 1.0
+    fade_out: float = 1.0
 
 
 DEFAULT_MIX = {"mic": 100, "system": 80, "music": 35}
@@ -187,8 +217,15 @@ class Project:
             begin += c.duration
         return (len(self.clips) - 1, self.clips[-1].duration) if self.clips else (-1, 0.0)
 
+    def _attached(self):
+        """Ce qui suit la vidéo quand elle bouge : les textes et les sons séparés."""
+        return self.texts + [m for m in self.music if m.track != "music"]
+
     def _shift_texts(self, start, end):
         """La portion [start, end] disparaît de la timeline."""
+        for m in self.music:
+            if m.track != "music" and m.start >= end - 1e-6:
+                m.start -= end - start
         kept = []
         for t in self.texts:
             if t.start >= end:
@@ -202,7 +239,7 @@ class Project:
         self.texts = kept
 
     def _delay_texts(self, start, amount):
-        for t in self.texts:
+        for t in self._attached():
             if t.start >= start - 1e-6:
                 t.start += amount
 
@@ -214,8 +251,8 @@ class Project:
         i, local = self.locate(t)
         c = self.clips[i]
         cut = c.start + local
-        self.clips[i:i + 1] = [Clip(c.kind, c.source, c.start, cut, c.text),
-                               Clip(c.kind, c.source, cut, c.end, c.text)]
+        self.clips[i:i + 1] = [replace(c, end=cut, fade_out=0.0),
+                               replace(c, start=cut, fade_in=0.0, transition="")]
 
     def delete_clip(self, i):
         begin = self.clip_start(i)
@@ -243,7 +280,7 @@ class Project:
 
     def move_clip(self, i, j):
         """Les textes posés sur un morceau se déplacent avec lui."""
-        anchors = [(t, *self.locate(t.start)) for t in self.texts]
+        anchors = [(t, *self.locate(t.start)) for t in self._attached()]
         anchors = [(t, self.clips[k], local) for t, k, local in anchors]
         self.clips.insert(j, self.clips.pop(i))
         for t, clip, local in anchors:
@@ -264,3 +301,60 @@ class Project:
         self._delay_texts(begin, duration)
         self.clips.insert(at, Clip("card", 0, 0.0, duration, text))
         return at
+
+    # ---- sons ----------------------------------------------------------
+    def detach_sound(self, i):
+        """Le son du morceau devient des blocs indépendants. Renvoie leur nombre."""
+        c = self.clips[i]
+        if c.kind != "video" or c.detached:
+            return 0
+        source, begin = self.sources[c.source], self.clip_start(i)
+        for track in source.tracks:
+            self.music.append(Music(source.path, begin, source.duration, c.duration, c.start, track,
+                                    c.source, c.volume, c.fade_in, c.fade_out))
+        c.detached = True
+        return len(source.tracks)
+
+    def split_sound(self, i, t):
+        m = self.music[i]
+        local = t - m.start
+        if not MIN_CLIP <= local <= m.duration - MIN_CLIP:
+            return False
+        self.music[i:i + 1] = [
+            replace(m, duration=local, fade_out=0.0),
+            replace(m, start=t, offset=m.offset + local, duration=m.duration - local, fade_in=0.0)]
+        return True
+
+    # ---- copier, coller ------------------------------------------------
+    def items(self, kind):
+        return {"clip": self.clips, "text": self.texts, "music": self.music}.get(kind, [])
+
+    def paste(self, kind, item, t):
+        """Pose une copie de `item` à l'instant t, ou au raccord le plus proche. Renvoie son index."""
+        copy = replace(item)
+        if kind == "clip":
+            i, local = self.locate(t)
+            at = i + (local > self.clips[i].duration / 2) if self.clips else 0
+            copy.transition = ""
+            self._delay_texts(self.clip_start(at), copy.duration)
+            self.clips.insert(at, copy)
+            return at
+        copy.start = max(0.0, min(t, self.duration - MIN_CLIP))
+        copy.duration = min(copy.duration, max(MIN_CLIP, self.duration - copy.start))
+        self.items(kind).append(copy)
+        return len(self.items(kind)) - 1
+
+    def duplicate(self, kind, i):
+        item = self.items(kind)[i]
+        if kind == "clip":
+            begin = self.clip_start(i) + item.duration
+            self._delay_texts(begin, item.duration)
+            self.clips.insert(i + 1, replace(item, transition=""))
+            return i + 1
+        return self.paste(kind, item, item.start + item.duration)
+
+    def transition_at(self, i):
+        """Durée réelle de la transition qui ouvre le morceau i, 0 s'il n'y en a pas."""
+        if not 0 < i < len(self.clips) or not self.clips[i].transition:
+            return 0.0
+        return min(self.clips[i].transition_time, self.clips[i].duration)

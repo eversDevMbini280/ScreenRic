@@ -22,7 +22,9 @@ nettoyer ton micro sans abîmer le reste.
 - **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
 - **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
 - **Améliorer ta voix** en un clic : moins de bruit de fond, plus de clarté, un volume régulier.
-- **Habiller** : titres sur l'image, cartons de transition, musique.
+- **Habiller** : titres animés, 19 polices libres (et les tiennes), contours, étiquettes, cartons.
+- **Enchaîner** : 11 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
+- **Travailler le son** : musique, fondus d'entrée et de sortie, son séparable de l'image.
 - **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
 
 ![Accueil de ScreenRic](docs/home.png)

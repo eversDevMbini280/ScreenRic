@@ -1,13 +1,13 @@
 """Page de montage."""
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEasingCurve, QSize, QStandardPaths, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar,
-                               QPushButton, QScrollArea, QSlider, QStackedWidget, QVBoxLayout,
-                               QWidget)
+                               QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton,
+                               QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import audio
 from ..export import FORMATS, Cancelled, export
@@ -15,18 +15,13 @@ from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
 from .glass import Backdrop, Dialog, Glass, Select, tell
+from .panels import CalmSlider, CutPage, SoundPage, TextPage, label
 from .preview import Player, Preview
 from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
 
 AUDIO_FILES = "Sons (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;Tous les fichiers (*)"
 VIDEO_FILES = "Vidéos (*.mp4 *.mkv *.webm *.mov *.avi);;Tous les fichiers (*)"
-
-
-def label(text, role):
-    w = QLabel(text, wordWrap=role == "muted")
-    w.setProperty("role", role)
-    return w
 
 
 def button(text, icon=None, role=None, tip="", clicked=None):
@@ -56,6 +51,7 @@ class TimelineArea(QScrollArea):
 
 class Editor(Backdrop):
     closed = Signal()
+    PANEL, PANEL_WIDE = 280, 440
     calm = True  # un fond discret, pour ne pas fausser les couleurs de la vidéo
 
     def __init__(self, project):
@@ -95,7 +91,10 @@ class Editor(Backdrop):
         self.timeline.selected.connect(self._selected)
         self.timeline.edited.connect(self.changed)
         self.timeline.zoomed.connect(self.zoom)
-        for keys, action in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo)):
+        self.timeline.menu.connect(self._menu)
+        for keys, action in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                             (QKeySequence.Copy, self.copy), (QKeySequence.Paste, self.paste),
+                             ("Ctrl+D", self.duplicate)):
             QShortcut(QKeySequence(keys), self, activated=action)
         self.setFocusPolicy(Qt.StrongFocus)
 
@@ -131,6 +130,8 @@ class Editor(Backdrop):
         bar.addWidget(self.status)
         bar.addWidget(button("", "undo", "flat", "Annuler (Ctrl+Z)", self.undo))
         bar.addWidget(button("", "redo", "flat", "Rétablir (Ctrl+Maj+Z)", self.redo))
+        bar.addWidget(button("", "expand", "flat", "Plein écran (F11)",
+                             lambda: self.window().toggle_fullscreen()))
         bar.addWidget(button("Exporter", None, "primary", clicked=self.export))
         return bar
 
@@ -177,7 +178,7 @@ class Editor(Backdrop):
         if color:
             name.setStyleSheet(f"color: {color};")
         value = QLabel(alignment=Qt.AlignRight)
-        slider = QSlider(Qt.Horizontal, minimum=0, maximum=value_of, accessibleName=text)
+        slider = CalmSlider(Qt.Horizontal, minimum=0, maximum=value_of, accessibleName=text)
 
         def moved(v):
             value.setText(str(v))
@@ -197,7 +198,7 @@ class Editor(Backdrop):
     def _panel(self):
         self.sliders = []
         panel = Glass()
-        panel.setFixedWidth(280)
+        panel.setFixedWidth(self.PANEL)
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(8, 8, 8, 8)
         self.stack = QStackedWidget()
@@ -228,33 +229,27 @@ class Editor(Backdrop):
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.stack.addWidget(area)
 
-        # Texte ou carton
-        text = QWidget()
-        box = QVBoxLayout(text)
-        self.text_title = label("Texte", "heading")
-        box.addWidget(self.text_title)
-        self.text_edit = QPlainTextEdit(tabChangesFocus=True, accessibleName="Contenu du texte")
-        self.text_edit.setMaximumHeight(110)
-        self.text_edit.textChanged.connect(self._text_changed)
-        box.addWidget(self.text_edit)
-        self.text_options = QWidget()
-        inner = QVBoxLayout(self.text_options)
-        inner.setContentsMargins(0, 0, 0, 0)
-        inner.addWidget(QLabel("Position"))
-        self.text_position = Select("Position")
-        for name, key in (("En haut", "top"), ("Au centre", "center"), ("En bas", "bottom")):
-            self.text_position.addItem(name, key)
-        self.text_position.currentIndexChanged.connect(self._text_changed)
-        inner.addWidget(self.text_position)
-        inner.addWidget(QLabel("Taille"))
-        self.text_size = QSlider(Qt.Horizontal, minimum=3, maximum=16, accessibleName="Taille")
-        self.text_size.valueChanged.connect(self._text_changed)
-        inner.addWidget(self.text_size)
-        box.addWidget(self.text_options)
-        box.addWidget(label("Tire les bords du bloc dans la timeline pour changer sa durée.", "muted"))
-        box.addStretch()
-        self.stack.addWidget(text)
+        self.pages = {"text": TextPage(self), "sound": SoundPage(self), "cut": CutPage(self)}
+        for page in self.pages.values():
+            self.stack.addWidget(page)
+        self.text_edit = self.pages["text"].edit
+        self.panel = panel
+        self.unfold = QVariantAnimation(self, duration=220, easingCurve=QEasingCurve.OutCubic)
+        self.unfold.valueChanged.connect(panel.setFixedWidth)
         return panel
+
+    def _resize_panel(self, wide):
+        """Les options se déploient et poussent la vidéo sur le côté."""
+        width = self.PANEL_WIDE if wide else self.PANEL
+        if self.unfold.endValue() == width or (self.unfold.endValue() is None and not wide):
+            return
+        self.unfold.stop()
+        self.unfold.setStartValue(self.panel.width())
+        self.unfold.setEndValue(width)
+        if self.isVisible():
+            self.unfold.start()
+        else:
+            self.panel.setFixedWidth(width)
 
     # ---- état ----------------------------------------------------------
     def say(self, text, seconds=0):
@@ -308,43 +303,63 @@ class Editor(Backdrop):
             r.setVisible(self.project.voice["enabled"])
         self._loading = False
 
-    def _item(self):
-        """Texte ou carton sélectionné."""
+    def current(self):
+        """Élément sélectionné ; pour une coupe, le morceau qu'elle ouvre."""
         if not self.timeline.selection:
             return None
         kind, i = self.timeline.selection
-        items = {"text": self.project.texts, "clip": self.project.clips}.get(kind, [])
-        item = items[i] if i < len(items) else None
-        return item if kind == "text" or getattr(item, "kind", "") == "card" else None
+        items = self.project.items("clip" if kind == "cut" else kind)
+        return items[i] if i < len(items) else None
 
-    def _selected(self, _what):
-        item = self._item()
-        self.text_checkpoint = False
-        self.stack.setCurrentIndex(1 if item else 0)
+    def _selected(self, what):
+        item = self.current()
+        self.last_edit = None
+        self.preview.still = item if what and what[0] == "text" else None
+        name = None
         if item:
-            self._loading = True
-            is_text = isinstance(item, Text)
-            self.text_title.setText("Texte" if is_text else "Carton de transition")
-            self.text_edit.setPlainText(item.text)
-            self.text_options.setVisible(is_text)
-            if is_text:
-                self.text_position.setCurrentIndex(self.text_position.findData(item.position))
-                self.text_size.setValue(item.size)
-            self._loading = False
-
-    def _text_changed(self, *_):
-        item = self._item()
-        if self._loading or not item:
-            return
-        if not self.text_checkpoint:  # une seule annulation par séance de frappe
-            self.project.checkpoint()
-            self.text_checkpoint = True
-        item.text = self.text_edit.toPlainText()
-        if isinstance(item, Text):
-            item.position, item.size = self.text_position.currentData(), self.text_size.value()
-        self.timeline.update()
+            name = {"text": "text", "cut": "cut"}.get(what[0], "sound")
+            if getattr(item, "kind", "") == "card" and what[0] == "clip":
+                name = "text"
+            self.pages[name].load(item)
+        self.stack.setCurrentWidget(self.pages[name] if name else self.stack.widget(0))
+        self._resize_panel(name in ("text", "cut"))
         self.preview.update()
+
+    last_edit = None
+
+    def new_step(self):
+        """La prochaine retouche aura sa propre étape d'annulation."""
+        self.last_edit = None
+
+    def edit(self, **values):
+        """Modifie l'élément sélectionné. Les retouches d'un même réglage s'annulent ensemble."""
+        item = self.current()
+        if not item or all(getattr(item, k) == v for k, v in values.items()):
+            return
+        if self.last_edit != set(values):
+            self.project.checkpoint()
+            self.last_edit = set(values)
+        for k, v in values.items():
+            setattr(item, k, v)
+        self.timeline.update()
+        self.player.frame.emit()
         self.save_timer.start()
+
+    def show_moment(self, start, length, rest):
+        """Joue un court passage pour montrer un effet, puis revient sur `rest`."""
+        self.moment = token = object()
+        self.player.pause()
+        self.player.refresh()  # prépare aussi l'image figée des transitions
+        self.player.seek(start)
+        self.player.play()
+
+        def stop():
+            if self.alive and self.moment is token and self.player.playing:
+                self.player.pause()
+                self.player.seek(rest)
+        QTimer.singleShot(round(length * 1000), self, stop)
+
+    moment = None
 
     # ---- son -----------------------------------------------------------
     def _mix_changed(self):
@@ -411,6 +426,9 @@ class Editor(Backdrop):
         self.player.seek(self.player.position + dt)
 
     def split(self):
+        if self.timeline.selection and self.timeline.selection[0] == "music":
+            self._split_sound(self.timeline.selection[1])
+            return
         if not self.project.can_split(self.player.position):
             self.say("Place la tête de lecture au milieu d'un morceau pour le couper.", 4)
             return
@@ -425,7 +443,9 @@ class Editor(Backdrop):
             return
         kind, i = self.timeline.selection
         self.project.checkpoint()
-        if kind == "clip":
+        if kind == "cut":
+            self.project.clips[i].transition = ""
+        elif kind == "clip":
             begin = self.project.clip_start(i)
             self.project.delete_clip(i)
             self.player.position = min(begin, self.project.duration)
@@ -433,6 +453,98 @@ class Editor(Backdrop):
             del (self.project.texts if kind == "text" else self.project.music)[i]
         self.timeline.select(None)
         self.changed()
+
+    def _split_sound(self, i):
+        before = self.project.state()
+        if not self.project.split_sound(i, self.player.position):
+            self.say("Place la tête de lecture au milieu de ce son pour le couper.", 4)
+            return
+        self._keep(before)
+        self.timeline.select(("music", i + 1))
+        self.changed()
+
+    def _keep(self, before):
+        """Rend annulable une modification déjà faite."""
+        after = self.project.state()
+        self.project.restore(before)
+        self.project.checkpoint()
+        self.project.restore(after)
+
+    def detach(self):
+        kind, i = self.timeline.selection or (None, 0)
+        before = self.project.state()
+        if kind != "clip" or not self.project.detach_sound(i):
+            self.say("Ce bloc n'a pas de son à séparer.", 4)
+            return
+        self._keep(before)
+        self.timeline.select(("music", len(self.project.music) - 1))
+        self.changed()
+
+    def transition_everywhere(self):
+        model = self.current()
+        self.project.checkpoint()
+        for c in self.project.clips[1:]:
+            c.transition, c.transition_time = model.transition, model.transition_time
+        self.changed()
+        self.say("Transition mise à toutes les coupes.", 4)
+
+    clipboard = None  # (sorte, copie), commun à tous les projets ouverts
+
+    def copy(self):
+        kind, _ = self.timeline.selection or (None, 0)
+        if kind in ("clip", "text", "music"):
+            Editor.clipboard = kind, replace(self.current()), self.project.folder
+            self.say("Copié.", 2)
+
+    def paste(self):
+        # Un morceau de vidéo ne se colle que dans son projet : ailleurs, sa source n'existe pas.
+        if not self.clipboard or (self.clipboard[0] != "text"
+                                  and self.clipboard[2] != self.project.folder):
+            self.say("Rien à coller ici.", 3)
+            return
+        kind, item, _ = self.clipboard
+        self.project.checkpoint()
+        i = self.project.paste(kind, item, self.player.position)
+        self.timeline.select((kind, i))
+        self.changed()
+
+    def duplicate(self):
+        kind, i = self.timeline.selection or (None, 0)
+        if kind not in ("clip", "text", "music"):
+            self.say("Clique d'abord sur ce que tu veux dupliquer.", 4)
+            return
+        self.project.checkpoint()
+        self.timeline.select((kind, self.project.duplicate(kind, i)))
+        self.changed()
+
+    def _menu(self, where):
+        kind, i = self.timeline.selection or (None, 0)
+        menu = QMenu(self)
+        menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        menu.setAttribute(Qt.WA_TranslucentBackground)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+
+        def add(text, icon, action, keys="", enabled=True):
+            a = menu.addAction(theme.icon(icon), text, action)
+            a.setShortcut(QKeySequence(keys))
+            a.setShortcutVisibleInContextMenu(True)
+            a.setEnabled(enabled)
+        if kind in ("clip", "text", "music"):
+            if kind != "text":
+                add("Couper ici", "cut", self.split, "S")
+            add("Dupliquer", "twice", self.duplicate, "Ctrl+D")
+            add("Copier", "copy", self.copy, "Ctrl+C")
+        add("Coller", "paste", self.paste, "Ctrl+V", bool(self.clipboard))
+        if kind == "clip" and self.project.clips[i].kind == "video":
+            menu.addSeparator()
+            add("Séparer le son", "music", self.detach, enabled=not self.project.clips[i].detached)
+        if kind == "clip" and i:
+            add("Transition d'entrée", "join", lambda: self.timeline.select(("cut", i)))
+        if kind:
+            menu.addSeparator()
+            add("Retirer la transition" if kind == "cut" else "Supprimer", "trash", self.delete, "Del")
+        self.open_menu = menu
+        menu.popup(where)
 
     def undo(self):
         self._travel(self.project.undo)
@@ -472,7 +584,7 @@ class Editor(Backdrop):
         self.changed()
         self.text_edit.setFocus()
         self.text_edit.selectAll()
-        self.text_checkpoint = True  # l'ajout et la première frappe s'annulent ensemble
+        self.last_edit = {"text"}  # l'ajout et la première frappe s'annulent ensemble
 
     def add_music(self):
         path, _ = QFileDialog.getOpenFileName(self, "Ajouter un son",

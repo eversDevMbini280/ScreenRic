@@ -12,8 +12,9 @@ from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, Q
 
 from .. import capture
 from . import theme
-from .editor import button, folder_of, label
+from .editor import button, folder_of
 from .glass import Backdrop, Glass, RecordButton, Tile, frost
+from .panels import label
 
 RESERVE = 1_000_000_000  # espace disque toujours laissé libre
 SOURCES = (("mic", "mic", "Mon micro", True),

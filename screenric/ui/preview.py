@@ -2,12 +2,13 @@
 import time
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtMultimedia import (QAudio, QAudioFormat, QAudioSink, QMediaDevices, QMediaPlayer,
                                   QVideoSink)
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from .. import audio, titles
+from .. import audio, ffmpeg, titles, transitions
+from .tasks import run
 
 
 class Player(QObject):
@@ -19,6 +20,7 @@ class Player(QObject):
         self.project, self.tracks = project, {}
         self.position, self.playing = 0.0, False
         self.videos, self.images = {}, {}  # par chemin de source
+        self.frozen = {}  # dernières images des morceaux suivis d'une transition
         self.shown = None
         self.sink = self.pipe = None
         self.timer = QTimer(self, interval=15, timerType=Qt.PreciseTimer)
@@ -90,6 +92,9 @@ class Player(QObject):
 
     def refresh(self):
         """Le montage a changé."""
+        for i in range(1, len(self.project.clips)):
+            if self.project.transition_at(i):
+                self.last_image(self.project.clips[i - 1])
         self.seek(self.position)
 
     def close(self):
@@ -126,6 +131,38 @@ class Player(QObject):
         i, local = self.project.locate(self.position)
         return (self.project.clips[i], local) if i >= 0 else (None, 0.0)
 
+    def transition(self):
+        """(nom, avancement, morceau sortant) si la tête de lecture est dans une transition."""
+        i, local = self.project.locate(self.position)
+        length = self.project.transition_at(i)
+        if local < length:
+            return self.project.clips[i].transition, local / length, self.project.clips[i - 1]
+        return None
+
+    def last_image(self, clip):
+        """Dernière image d'un morceau, extraite une seule fois en arrière-plan."""
+        if clip.kind != "video":
+            return None
+        path = self.project.sources[clip.source].path
+        key = path, round(clip.end, 2)
+        if key not in self.frozen:
+            self.frozen[key] = None
+            file, at = self.project.path(path), max(0.0, clip.end - 0.05)
+
+            def done(raw):
+                self.frozen[key] = QImage.fromData(raw)
+                self.frame.emit()
+            run(lambda _t: ffmpeg.run("-ss", f"{at:.3f}", "-i", file, "-frames:v", 1, "-vf",
+                                      "scale='min(1280,iw)':-2", "-c:v", "mjpeg", "-q:v", 3,
+                                      "-f", "image2pipe", "-"), done, lambda _e: None)
+        return self.frozen[key]
+
+    def _moving(self):
+        """Une transition ou un texte s'anime : il faut redessiner à chaque instant."""
+        return self.transition() is not None or any(
+            t.start <= self.position < t.start + t.duration
+            and titles.phase(t, self.position - t.start)[0] != "none" for t in self.project.texts)
+
     def _show(self, force=False):
         clip, local = self.current()
         active = None
@@ -145,7 +182,7 @@ class Player(QObject):
         # Chaque image vidéo provoque déjà un dessin : ici, seulement si le contenu change.
         visible = (id(clip), [i for i, t in enumerate(self.project.texts)
                               if t.start <= self.position < t.start + t.duration])
-        if force or visible != self.shown:
+        if force or visible != self.shown or self.playing and self._moving():
             self.shown = visible
             self.frame.emit()
 
@@ -177,7 +214,7 @@ class Player(QObject):
 class Preview(QWidget):
     def __init__(self, player):
         super().__init__()
-        self.player = player
+        self.player, self.still = player, None  # `still` : texte en cours de réglage
         self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         player.frame.connect(self.update)
@@ -195,13 +232,30 @@ class Preview(QWidget):
         if clip is None:
             p.drawText(rect, Qt.AlignCenter, "La timeline est vide")
             return
-        if clip.kind == "card":
-            titles.draw(p, rect, clip)
-        elif image := self.player.images.get(project.sources[clip.source].path):
-            k = min(rect.width() / image.width(), rect.height() / image.height())
-            iw, ih = image.width() * k, image.height() * k
-            p.drawImage(QRectF(rect.center().x() - iw / 2, rect.center().y() - ih / 2, iw, ih), image)
-        t = self.player.position
+        player = self.player
+
+        def picture(which, image):
+            def paint(q, r):
+                if which.kind == "card":
+                    titles.draw(q, r, which)
+                    return
+                q.fillRect(r, QColor("black"))
+                if image and not image.isNull():
+                    k = min(r.width() / image.width(), r.height() / image.height())
+                    iw, ih = image.width() * k, image.height() * k
+                    q.drawImage(QRectF(r.center().x() - iw / 2, r.center().y() - ih / 2, iw, ih), image)
+            return paint
+
+        live = picture(clip, clip.kind == "video"
+                       and player.images.get(project.sources[clip.source].path))
+        if change := player.transition():
+            name, k, before = change
+            transitions.paint(p, rect, name, k, picture(before, player.last_image(before)), live)
+        else:
+            live(p, rect)
+        t = player.position
+        p.setClipRect(rect)  # un texte qui entre en glissant ne déborde pas de l'image
         for item in project.texts:
             if item.start <= t < item.start + item.duration:
-                titles.draw(p, rect, item)
+                resting = item is self.still and not player.playing
+                titles.draw(p, rect, item, None if resting else t - item.start)

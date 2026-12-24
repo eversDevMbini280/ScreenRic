@@ -20,6 +20,8 @@ et le son de l'ordinateur, puis permet de couper, sonoriser, titrer et exporter.
 3. **Soigner le son (P1)** : « Améliorer ma voix » réduit le bruit, clarifie et égalise ;
    micro, son du PC et musique ont chacun leur volume.
 4. **Habiller (P2)** : j'ajoute des titres, des cartons de transition et de la musique.
+   Chaque titre a sa police, ses couleurs, son étiquette et ses animations ; une transition peut
+   relier deux morceaux ; le son d'un morceau peut être fondu, ou séparé puis découpé.
 5. **Exporter (P1)** : MP4 au format d'origine, 1080p ou vertical 9:16, avec netteté en option.
 
 ## Exigences

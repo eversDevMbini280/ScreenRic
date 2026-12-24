@@ -190,3 +190,79 @@ def test_control_bar_can_be_dragged_from_anywhere():
     QTest.mouseClick(bar.pause, Qt.LeftButton)
     assert clicks == ["pause"]
     bar.close()
+
+
+def test_text_options_unfold_and_change_the_text(editor):
+    editor.resize(1300, 720)
+    editor.player.seek(1.0)
+    editor.add_text()
+    wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
+    page, text = editor.pages["text"], editor.project.texts[0]
+    page.fonts.set("Pacifico")
+    page.fields["box_border"][0].set(10)
+    page.fields["color"][0].choose("#FFD43B")
+    page.fields["opacity"][0].set(60)
+    page.fields["anim_time"][0].set(8)
+    assert (text.font, text.box_border, text.color, text.opacity, text.anim_time) == \
+        ("Pacifico", 10, "#FFD43B", 60, 0.8)
+    editor.undo()
+    assert editor.project.texts[0].opacity == 60 and editor.project.texts[0].anim_time == 0.3
+    editor.timeline.select(None)
+    wait(lambda: editor.panel.width() == editor.PANEL)
+
+
+def test_cut_button_sets_a_transition(editor):
+    t = editor.timeline
+    index, center = next(t.cuts())
+    QTest.mouseClick(t, Qt.LeftButton, pos=center.toPoint())
+    assert t.selection == ("cut", index)
+    editor.pages["cut"].gallery.choices["slideleft"].click()
+    assert editor.project.clips[index].transition == "slideleft"
+    assert editor.player.playing  # l'effet est montré aussitôt
+    editor.player.pause()
+    wait(lambda: any(editor.player.frozen.values()))
+    editor.delete()
+    assert editor.project.clips[index].transition == ""
+
+
+def test_block_menu_and_shortcuts(editor):
+    editor.timeline.select(("clip", 0))
+    QTest.mouseClick(editor.timeline, Qt.LeftButton, pos=editor.timeline.dots().center().toPoint())
+    texts = [a.text() for a in editor.open_menu.actions()]
+    assert {"Couper ici", "Dupliquer", "Copier", "Coller", "Séparer le son", "Supprimer"} <= set(texts)
+    editor.open_menu.close()
+    editor.duplicate()
+    assert len(editor.project.clips) == 3 and editor.timeline.selection == ("clip", 1)
+    editor.copy()
+    editor.paste()
+    assert len(editor.project.clips) == 4
+    editor.undo(), editor.undo()
+    assert len(editor.project.clips) == 2
+
+
+def test_detached_sound_can_be_split_and_deleted(editor):
+    editor.timeline.select(("clip", 0))
+    editor.detach()
+    assert editor.timeline.selection[0] == "music" and len(editor.project.music) == 2
+    editor.player.seek(1.5)
+    editor.split()
+    assert len(editor.project.music) == 3 and len(editor.project.clips) == 2
+    editor.delete()
+    assert len(editor.project.music) == 2
+    for _ in range(3):
+        editor.undo()
+    assert not editor.project.music and not editor.project.clips[0].detached
+
+
+def test_f11_toggles_fullscreen():
+    from screenric.ui.main import MainWindow
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    window = MainWindow()
+    window.show()
+    window.activateWindow()
+    wait(window.isActiveWindow)
+    QTest.keyClick(window, Qt.Key_F11)
+    assert window.isFullScreen()
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert not window.isFullScreen()
+    window.close()

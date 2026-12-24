@@ -114,6 +114,8 @@ def _prepare(project):
                 used.add(target.name)
             tracks[(i, name)] = track
     for m in project.music:
+        if m.track != "music":
+            continue  # son séparé : déjà décodé avec sa vidéo
         target = cache / f"m_{_key(m.path)}.raw"
         _decode(project.path(m.path), 0, 2, target, m.length)
         tracks[("music", m.path)] = _open(target, 2)
@@ -146,8 +148,8 @@ def peaks(track, count):
     return out
 
 
-def _add(out, track, at, first, length, gain):
-    """Ajoute track[first:first+length] à la position `at` de out."""
+def _add(out, track, at, first, length, gain, fade_in=0.0, fade_out=0.0):
+    """Ajoute track[first:first+length] à la position `at` de out. Fondus en secondes."""
     skip = max(0, -at)
     a, b = first + skip, min(first + length, first + len(out) - at, len(track))
     if b <= a or not gain:
@@ -155,7 +157,10 @@ def _add(out, track, at, first, length, gain):
     data = np.asarray(track[a:b], np.float32) / 32768 * gain
     if length > 2 * FADE:
         pos = np.arange(a - first, b - first, dtype=np.float32)
-        data *= np.clip(np.minimum(pos, length - pos) / FADE, 0, 1)[:, None]
+        rise, fall = max(FADE, fade_in * RATE), max(FADE, fade_out * RATE)
+        shrink = min(1.0, length / (rise + fall))  # deux longs fondus se partagent la place
+        data *= np.clip(np.minimum(pos / (rise * shrink), (length - pos) / (fall * shrink)),
+                        0, 1)[:, None]
     out[at + skip:at + skip + len(data)] += data
 
 
@@ -167,23 +172,22 @@ def render(project, tracks, start, count):
     for c in project.clips:
         a, b = round(begin * RATE), round((begin + c.duration) * RATE)
         begin += c.duration
-        if c.kind != "video" or b <= start or a >= start + count:
+        if c.kind != "video" or c.detached or b <= start or a >= start + count:
             continue
         for name in ("mic", "system"):
             track = tracks.get((c.source, name))
             if track is not None:
-                _add(out, track, a - start, round(c.start * RATE), b - a, mix[name])
+                _add(out, track, a - start, round(c.start * RATE), b - a,
+                     mix[name] * (c.volume / 100) ** 2, c.fade_in, c.fade_out)
     end = round(project.duration * RATE)
     for m in project.music:
-        track = tracks.get(("music", m.path))
+        track = tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
         a = round(m.start * RATE)
         n = min(round(m.duration * RATE), end - a)
         if track is None or n <= 0 or a >= start + count or a + n <= start:
             continue
-        part = np.zeros_like(out)
-        _add(part, track, a - start, 0, n, mix["music"])
-        pos = np.arange(start - a, start - a + count, dtype=np.float32)
-        out += part * np.clip(np.minimum(pos, n - pos) / RATE, 0, 1)[:, None]  # fondu de 1 s
+        _add(out, track, a - start, round(m.offset * RATE), n,
+             mix[m.track] * (m.volume / 100) ** 2, m.fade_in, m.fade_out)
     # Limiteur doux : transparent sous 0,8, jamais de saturation au-dessus.
     loud = np.abs(out) > 0.8
     out[loud] = np.sign(out[loud]) * (0.8 + 0.2 * np.tanh((np.abs(out[loud]) - 0.8) / 0.2))

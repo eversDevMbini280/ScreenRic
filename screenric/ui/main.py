@@ -4,7 +4,8 @@ import shutil
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QFile, QSize, QTimer
+from PySide6.QtCore import QFile, QSize, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
 
 from .. import capture
@@ -32,8 +33,23 @@ class MainWindow(QMainWindow):
         self.home.open_clicked.connect(self.open_selected)
         self.home.trash_clicked.connect(self.trash)
         self.stack.addWidget(self.home)
+        QShortcut(QKeySequence(Qt.Key_F11), self, activated=self.toggle_fullscreen)
+        QShortcut(QKeySequence(Qt.Key_Escape), self,
+                  activated=lambda: self.isFullScreen() and self.toggle_fullscreen())
         self.clock = QTimer(self, interval=250)
         self.clock.timeout.connect(self._clock)
+
+    def toggle_fullscreen(self):
+        """F11 : plein écran, et retour à la taille d'avant. Échap en sort aussi."""
+        if not self.isFullScreen():
+            self.was_maximized = self.isMaximized()
+            self.showFullScreen()
+        elif self.was_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
+
+    was_maximized = False
 
     # ---- enregistrement ------------------------------------------------
     def record(self):
