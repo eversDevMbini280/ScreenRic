@@ -4,7 +4,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
-from screenric import audio, ffmpeg, fonts, titles, transitions
+from screenric import audio, ffmpeg, fonts, labels, styles, titles, transitions
 from screenric.export import export
 from screenric.project import Text
 
@@ -123,7 +123,7 @@ def test_bundled_fonts_load():
 
 
 def test_styles_use_bundled_fonts_and_known_fields():
-    for name, style in titles.STYLES.items():
+    for name, style in styles.STYLES.items():
         text = Text("Style", 0.0)
         assert not style["font"] or style["font"] in fonts.families(), name
         assert all(hasattr(text, field) for field in style)
@@ -190,3 +190,85 @@ def test_each_track_of_a_clip_has_its_own_level(project):
     again.split(2.0)
     again.clips[0].sound("mic").volume = 10
     assert again.clips[1].sound("mic").volume == 50
+
+
+def drawn(**values):
+    image = QImage(640, 360, QImage.Format_RGB32)
+    image.fill(QColor("#808080"))
+    p = QPainter(image)
+    titles.draw(p, QRectF(0, 0, 640, 360), Text("Bonjour", 0.0, 2.0, "center", 20, **values))
+    p.end()
+    return pixels(image)
+
+
+@pytest.mark.parametrize("shape", labels.SHAPES)
+def test_each_label_shape_is_drawn_and_steady(shape):
+    bare = drawn(box=False)
+    label = drawn(box=True, box_shape=shape, box_color="#0000FF", box_opacity=100)
+    changed = np.abs(label - bare).max(axis=2) > 30
+    assert changed.sum() > 400
+    assert not (changed[0].any() or changed[-1].any() or changed[:, 0].any() or changed[:, -1].any())
+    assert np.array_equal(label, drawn(box=True, box_shape=shape, box_color="#0000FF", box_opacity=100))
+
+
+def test_gradients_follow_their_direction():
+    look = {"box": True, "box_radius": 0, "box_opacity": 100, "color": "#FF0000", "color2": "#0000FF",
+            "box_color": "#00FF00", "box_color2": "#000000"}
+    across = drawn(box_angle=0, **look)
+    down = drawn(box_angle=90, **look)
+    left, right = across[180, 150:170, 1].max(), across[180, 470:490, 1].max()
+    assert left > 200 and right < 60
+    green = down[:, 160, 1]
+    assert green[150] > green[215] + 80
+
+
+def test_glow_and_depth_add_colour_around_the_letters():
+    bare = drawn(box=False)
+    assert np.abs(drawn(box=False, glow=60, glow_color="#FF0000") - bare).max(axis=2).astype(bool).sum() > 3000
+    assert np.abs(drawn(box=False, depth=20, depth_color="#FF0000") - bare).max(axis=2).astype(bool).sum() > 800
+
+
+def test_second_line_is_smaller_coloured_and_can_sit_left():
+    look = {"position": "center", "size": 20, "box": False}
+
+    def lit(**values):
+        image = QImage(640, 360, QImage.Format_RGB32)
+        image.fill(QColor("black"))
+        p = QPainter(image)
+        titles.draw(p, QRectF(0, 0, 640, 360), Text("Nom\nNom", 0.0, 2.0, **look, **values))
+        p.end()
+        return pixels(image).max(axis=2) > 120, pixels(image)
+
+    plain, _ = lit()
+    small, colours = lit(sub_size=50, sub_color="#FF0000", align="left")
+    assert np.argwhere(plain)[:, 1].min() > 200  # au milieu
+    assert np.argwhere(small)[:, 1].min() < 60  # à gauche
+    red = (colours.max(axis=2) > 200) & (colours[:, :, 1] < 60)
+    white = colours.min(axis=2) > 200
+    assert red.any() and np.argwhere(red)[:, 0].min() > np.argwhere(white)[:, 0].max()
+    tall = [np.ptp(np.argwhere(part)[:, 0]) for part in (red, white)]
+    assert tall[0] == pytest.approx(tall[1] / 2, abs=4)
+
+
+@pytest.mark.parametrize("name", styles.GROUPS[styles.LOWER])
+def test_lower_thirds_stay_in_the_picture(name):
+    image = QImage(640, 360, QImage.Format_RGB32)
+    image.fill(QColor("#336633"))
+    p = QPainter(image)
+    titles.draw(p, QRectF(0, 0, 640, 360), Text("Jeanne Dupont\nProgrammeuse", 0.0, 2.0, **styles.STYLES[name]))
+    p.end()
+    changed = np.argwhere(np.abs(pixels(image) - np.array([0x33, 0x66, 0x33])).max(axis=2) > 20)
+    top, left = changed.min(axis=0)
+    bottom, right = changed.max(axis=0)
+    assert 25 < left < 60 and right < 600 and top > 180 and bottom < 358
+
+
+def test_bold_also_works_on_variable_fonts():
+    def ink(bold):
+        image = QImage(640, 360, QImage.Format_RGB32)
+        image.fill(QColor("black"))
+        p = QPainter(image)
+        titles.draw(p, QRectF(0, 0, 640, 360), Text("Bonjour", 0.0, 2.0, "center", 20, "Montserrat", bold, box=False))
+        p.end()
+        return pixels(image).sum()
+    assert ink(True) > 1.25 * ink(False)

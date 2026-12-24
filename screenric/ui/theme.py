@@ -12,6 +12,7 @@ SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#30FFFFFF"
 SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
 TEXT, MUTED, DIM = "#FBF7FF", "#DDD3EE", "#9486B3"
 REC, DEEP = "#FF4F3A", "#E3171B"  # DEEP : rouge franc des boutons à texte blanc
+CHOSEN, LIT = "#1B8A43", "#34C759"  # vert de ce qui est sélectionné : fond, et liseré
 # Une couleur par piste, reprise partout où cette piste apparaît.
 MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
 
@@ -54,19 +55,19 @@ QPushButton[role="flat"]:focus {{ border-color: {TEXT}; }}
 QPushButton[role="segment"] {{ background: {SURFACE}; border-color: transparent; color: {MUTED};
   padding: 6px 4px; font-size: 12px; }}
 QPushButton[role="segment"]:hover {{ background: {RAISED}; }}
-QPushButton[role="segment"]:checked {{ background: {TEXT}; color: {BG}; }}
-QPushButton[role="segment"]:focus {{ border-color: {REC}; }}
+QPushButton[role="segment"]:checked {{ background: {CHOSEN}; color: white; font-weight: 600; }}
+QPushButton[role="segment"]:focus {{ border-color: {TEXT}; }}
 QPushButton[role="segment"]:disabled {{ color: {DIM}; }}
 QPushButton[role="segment"]:checked:disabled {{ background: {RAISED}; color: {MUTED}; }}
 QPushButton[role="rail"] {{ background: transparent; border-color: transparent; color: {MUTED};
   padding: 6px 8px; font-size: 12px; text-align: left; border-radius: 8px; }}
 QPushButton[role="rail"]:hover {{ background: {RAISED}; color: {TEXT}; }}
-QPushButton[role="rail"]:checked {{ background: {TEXT}; color: {BG}; }}
-QPushButton[role="rail"]:focus {{ border-color: {REC}; }}
+QPushButton[role="rail"]:checked {{ background: {CHOSEN}; color: white; }}
+QPushButton[role="rail"]:focus {{ border-color: {TEXT}; }}
 QListWidget#fonts {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 10px; }}
 QListWidget#fonts::item {{ border-radius: 8px; margin: 2px; }}
 QListWidget#fonts::item:hover {{ background: {RAISED}; }}
-QListWidget#fonts::item:selected {{ background: {TEXT}; color: {BG}; }}
+QListWidget#fonts::item:selected {{ background: {CHOSEN}; color: white; }}
 QMenu {{ background: {SOLID}; border: 1px solid {LINE}; border-radius: 12px; padding: 5px; }}
 QMenu::item {{ padding: 7px 18px 7px 8px; border-radius: 8px; }}
 QMenu::item:selected {{ background: #3DFFFFFF; }}
@@ -148,13 +149,6 @@ SHAPES = {
     "camera": '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20M11 8.5v5M8.5 11h5"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
 }
-
-
-def rail_icon(name):
-    """Blanche au repos, sombre sur le bouton choisi."""
-    result = icon(name)
-    result.addPixmap(icon(name, BG).pixmap(40, 40), QIcon.Normal, QIcon.On)
-    return result
 
 
 def icon(name, color=TEXT, size=20):

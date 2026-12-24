@@ -4,9 +4,10 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (QColor, QContextMenuEvent, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QPixmap)
 from PySide6.QtMultimedia import QMediaDevices
-from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView,
+from PySide6.QtWidgets import (QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QListView, QMenu,
                                QListWidget, QListWidgetItem, QPushButton, QStyle,
                                QStyledItemDelegate, QVBoxLayout)
 
@@ -95,6 +96,8 @@ class Card(QStyledItemDelegate):
 
 
 class Library(QListWidget):
+    open_asked, trash_asked = Signal(), Signal()
+
     def __init__(self):
         super().__init__(accessibleName="Mes vidéos")
         self.setViewMode(QListView.IconMode)
@@ -106,6 +109,16 @@ class Library(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setItemDelegate(Card(self))
         self.viewport().installEventFilter(self)
+
+    def contextMenuEvent(self, e):
+        item = self.itemAt(e.pos()) if e.reason() == QContextMenuEvent.Mouse else self.currentItem()
+        if not item:
+            return
+        self.setCurrentItem(item)
+        self.open_menu = menu = QMenu(self)
+        menu.addAction(theme.icon("play"), "Ouvrir", self.open_asked.emit)
+        menu.addAction(theme.icon("trash"), "Supprimer", self.trash_asked.emit)
+        menu.popup(e.globalPos())
 
     def eventFilter(self, watched, e):
         if e.type() == QEvent.Resize:
@@ -246,6 +259,8 @@ class Home(Backdrop):
         column.addWidget(self.empty, 1)
         self.list = Library()
         self.list.itemActivated.connect(lambda _i: self.open_clicked.emit())
+        self.list.open_asked.connect(self.open_clicked)
+        self.list.trash_asked.connect(self.trash_clicked)
         self.list.itemSelectionChanged.connect(self._selection)
         column.addWidget(self.list, 1)
         return column

@@ -1,12 +1,15 @@
 """Panneaux d'options du montage : texte, son d'un bloc, transition."""
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QColorDialog, QFileDialog,
+import math
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QRadialGradient)
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import fonts, titles, transitions
+from .. import fonts, labels, styles, titles, transitions
 from ..project import Text
 from . import theme
 from .glass import Select, tell
@@ -52,47 +55,211 @@ class Level(QWidget):
         self.slider.setValue(round(v))
 
 
+class Wheel(QWidget):
+    """Roue chromatique : l'angle donne la teinte, la distance au centre donne sa force."""
+    moved, grabbed = Signal(), Signal()
+    SIZE = 132
+
+    def __init__(self, name):
+        super().__init__(accessibleName=f"{name} : roue des couleurs")
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CrossCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.hue = self.force = 0.0
+
+    def _pick(self, e):
+        away = e.position() - QPointF(self.SIZE / 2, self.SIZE / 2)
+        self.hue = math.degrees(math.atan2(-away.y(), away.x())) % 360 / 360
+        self.force = min(1.0, math.hypot(away.x(), away.y()) / (self.SIZE / 2 - 4))
+        self.update()
+        self.moved.emit()
+
+    def mousePressEvent(self, e):
+        self.grabbed.emit()
+        self._pick(e)
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._pick(e)
+
+    def keyPressEvent(self, e):
+        turn = {Qt.Key_Left: 0.01, Qt.Key_Right: -0.01}.get(e.key(), 0)
+        push = {Qt.Key_Up: 0.04, Qt.Key_Down: -0.04}.get(e.key(), 0)
+        if not turn and not push:
+            return super().keyPressEvent(e)
+        self.hue, self.force = (self.hue + turn) % 1, max(0.0, min(1.0, self.force + push))
+        self.update()
+        self.moved.emit()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        center, r = QPointF(self.SIZE / 2, self.SIZE / 2), self.SIZE / 2 - 4
+        hues = QConicalGradient(center, 0)
+        for i in range(13):
+            hues.setColorAt(i / 12, QColor.fromHsvF(i / 12 % 1, 1, 1))
+        white = QRadialGradient(center, r)
+        white.setColorAt(0, QColor(255, 255, 255))
+        white.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setPen(QPen(QColor(255, 255, 255, 230 if self.hasFocus() else 70), 1))
+        p.setBrush(hues)
+        p.drawEllipse(center, r, r)
+        p.setPen(Qt.NoPen)
+        p.setBrush(white)
+        p.drawEllipse(center, r, r)
+        a = self.hue * 2 * math.pi
+        at = center + QPointF(math.cos(a), -math.sin(a)) * r * self.force
+        p.setPen(QPen(QColor(0, 0, 0, 170), 3.5))
+        p.setBrush(QColor.fromHsvF(self.hue, self.force, 1))
+        p.drawEllipse(at, 6.5, 6.5)
+        p.setPen(QPen(QColor("white"), 2))
+        p.drawEllipse(at, 6.5, 6.5)
+
+
+RAINBOW = ("qconicalgradient(cx:0.5, cy:0.5, angle:0, stop:0 #FF3B30, stop:0.17 #FFD60A, stop:0.33 #34C759, "
+           "stop:0.5 #32D7E8, stop:0.67 #3D6BFF, stop:0.83 #D63DFF, stop:1 #FF3B30)")
+
+
 class Swatches(QWidget):
-    """Pastilles de couleur, et un « + » pour en choisir une autre."""
-    picked = Signal(str)
+    """Pastilles de couleur ; la dernière déplie la roue chromatique."""
+    picked, grabbed = Signal(str), Signal()
 
     def __init__(self, name):
         super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(5)
+        column.addLayout(row)
         self.buttons = {}
         for color in COLORS:
             b = QPushButton(accessibleName=f"{name} {color}", toolTip=color)
             b.clicked.connect(lambda _=0, c=color: self.choose(c))
             self.buttons[color] = b
-        self.more = QPushButton("+", accessibleName=f"{name} : autre couleur", toolTip="Autre couleur")
-        self.more.clicked.connect(self._custom)
+        self.more = QPushButton(accessibleName=f"{name} : roue des couleurs", toolTip="Roue des couleurs")
+        self.more.clicked.connect(lambda: self.panel.setVisible(self.panel.isHidden()))
         for b in (*self.buttons.values(), self.more):
-            b.setFixedSize(24, 24)
+            b.setFixedSize(22, 22)
             b.setCursor(Qt.PointingHandCursor)
             row.addWidget(b)
         row.addStretch()
+
+        self.panel = QWidget()
+        across = QHBoxLayout(self.panel)
+        across.setContentsMargins(0, 2, 0, 6)
+        across.setSpacing(16)
+        self.wheel, self.light = Wheel(name), Level("Luminosité", 100, 0, percent)
+        self.code = QLineEdit(maxLength=7, accessibleName=f"{name} : code de la couleur")
+        across.addWidget(self.wheel)
+        side = QVBoxLayout()
+        side.addStretch()
+        side.addWidget(self.light)
+        side.addWidget(QLabel("Code"))
+        side.addWidget(self.code)
+        side.addStretch()
+        across.addLayout(side, 1)
+        self.panel.hide()
+        column.addWidget(self.panel)
+        self.wheel.moved.connect(self._mixed)
+        self.wheel.grabbed.connect(self.grabbed)
+        self.light.moved.connect(self._mixed)
+        self.light.grabbed.connect(self.grabbed)
+        self.code.editingFinished.connect(self._typed)
+        self.color, self.busy = "", False
         self.set(COLORS[0])
 
     def set(self, color):
-        self.color = QColor(color).name().upper()
-        for c, b in self.buttons.items():
-            ring = f"2px solid {theme.REC}" if c == self.color else "1px solid #66FFFFFF"
-            b.setStyleSheet(f"padding: 0; border-radius: 12px; background: {c}; border: {ring};")
-        own = self.color not in self.buttons
-        ink = theme.BG if QColor(self.color).lightnessF() > 0.5 else theme.TEXT
-        self.more.setStyleSheet("padding: 0; border-radius: 12px;" + (
-            f"background: {self.color}; color: {ink}; border: 2px solid {theme.REC};" if own else ""))
+        if not color or QColor(color).name().upper() == self.color:
+            return
+        c = QColor(color)
+        self.busy = True
+        if c.hsvSaturationF() > 0:  # un gris n'a pas de teinte : on garde celle d'avant
+            self.wheel.hue = max(0.0, c.hsvHueF())
+        self.wheel.force = c.hsvSaturationF()
+        self.wheel.update()
+        self.light.set(c.valueF() * 100)
+        self.busy = False
+        self._show(c)
+
+    def _show(self, c):
+        self.color = c.name().upper()
+        self.code.setText(self.color)
+        for key, b in self.buttons.items():
+            ring = f"2px solid {theme.LIT}" if key == self.color else "1px solid #66FFFFFF"
+            b.setStyleSheet(f"padding: 0; border-radius: 11px; background: {key}; border: {ring};")
+        ring = "1px solid #66FFFFFF" if self.color in self.buttons else f"2px solid {theme.LIT}"
+        self.more.setStyleSheet(f"padding: 0; border-radius: 11px; background: {RAINBOW}; border: {ring};")
 
     def choose(self, color):
         self.set(color)
         self.picked.emit(self.color)
 
-    def _custom(self):
-        c = QColorDialog.getColor(QColor(self.color), self.window(), "Choisir une couleur")
+    def _mixed(self, *_):
+        if not self.busy:
+            if not self.light.slider.value():  # la roue ne donnerait que du noir
+                self.busy = True
+                self.light.set(100 if self.sender() is self.wheel else 0)
+                self.busy = False
+            self._show(QColor.fromHsvF(self.wheel.hue, self.wheel.force, self.light.slider.value() / 100))
+            self.picked.emit(self.color)
+
+    def _typed(self):
+        c = QColor("#" + self.code.text().strip().lstrip("#"))
         if c.isValid():
             self.choose(c.name())
+        else:
+            self.code.setText(self.color)
+
+
+BLENDS = (("#FFD43B", "#FF3D77"), ("#FF9A3D", "#C026D3"), ("#FF5FA8", "#8A4DFF"), ("#5EF2E0", "#2A6BFF"),
+          ("#7CFFB2", "#1E9BFF"), ("#E4FFF1", "#1FBF83"), ("#FFF0B3", "#C98A1B"), ("#FFFFFF", "#8E97A8"),
+          ("#FFE14D", "#F0260F"), ("#3B1C8C", "#FF5FD2"))
+
+
+class Blend(QWidget):
+    """Dégradé facultatif : modèles prêts, seconde couleur, direction."""
+    picked = Signal(dict)
+
+    def __init__(self, page, first, second, angle, name):
+        super().__init__()
+        self.first, self.second = first, second
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        self.switch = QCheckBox("Dégradé")
+        self.switch.toggled.connect(self._toggled)
+        column.addWidget(self.switch)
+        self.more = QWidget()
+        inner = QVBoxLayout(self.more)
+        inner.setContentsMargins(0, 0, 0, 4)
+        inner.setSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        for a, b in BLENDS:
+            button = QPushButton(accessibleName=f"{name} : dégradé {a} vers {b}", toolTip="Dégradé prêt")
+            button.setFixedSize(22, 22)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setStyleSheet("padding: 0; border-radius: 11px; border: 1px solid #66FFFFFF; background: "
+                                 f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {a}, stop:1 {b});")
+            button.clicked.connect(lambda _=0, a=a, b=b: self.picked.emit({first: a, second: b}))
+            row.addWidget(button)
+        row.addStretch()
+        inner.addLayout(row)
+        page.bind(inner, Swatches(f"{name} : seconde couleur"), second, title="Seconde couleur")
+        page.bind(inner, Level("Direction", 360, 0, lambda v: f"{v}°"), angle)
+        column.addWidget(self.more)
+        self.more.hide()
+
+    def show_for(self, item):
+        on = bool(getattr(item, self.second, ""))
+        self.switch.blockSignals(True)
+        self.switch.setChecked(on)
+        self.switch.blockSignals(False)
+        self.more.setVisible(on)
+
+    def _toggled(self, on):
+        self.picked.emit({self.second: "#FF3D77" if on else ""})
 
 
 class Choice(QAbstractButton):
@@ -136,7 +303,7 @@ class Choice(QAbstractButton):
         self.art(p, r, self.key, min(1.0, self.k))
         p.restore()
         on = self.isChecked() or self.hasFocus()
-        p.setPen(QPen(QColor(theme.REC if self.isChecked() else theme.TEXT) if on
+        p.setPen(QPen(QColor(theme.LIT if self.isChecked() else theme.TEXT) if on
                       else QColor(255, 255, 255, 50), 2 if on else 1))
         p.setBrush(Qt.NoBrush)
         p.drawPath(shape)
@@ -255,7 +422,7 @@ class Rail(QScrollArea):
         column.setSpacing(2)
         self.group, self.buttons = QButtonGroup(self), []
         for i, (text, icon) in enumerate(entries):
-            b = QPushButton(theme.rail_icon(icon), text, checkable=True)
+            b = QPushButton(theme.icon(icon), text, checkable=True)
             b.setProperty("role", "rail")
             b.setIconSize(QSize(17, 17))
             b.setCursor(Qt.PointingHandCursor)
@@ -326,7 +493,7 @@ class Page(QWidget):
                 if demo:
                     self.demo(field)
         signal.connect(change)
-        if isinstance(widget, Level):
+        if hasattr(widget, "grabbed"):
             widget.grabbed.connect(self.editor.new_step)
         self.fields[field] = (widget, factor)
         return widget
@@ -410,7 +577,16 @@ class FontList(QListWidget):
 
 
 def style_art(p, r, key, _k):
-    titles.draw(p, r, Text("Style", 0.0, 2.0, "center", 40, **titles.STYLES[key]))
+    style, lower = styles.STYLES[key], key in styles.GROUPS[styles.LOWER]
+    look = style | {"position": "center", "size": 20 if lower else 40, "align": "center"}
+    titles.draw(p, r, Text("Ton nom\nTa fonction" if lower else "Style", 0.0, 2.0, **look))
+
+
+def label_art(p, r, key, _k):
+    lower = key in labels.LOWER
+    titles.draw(p, r, Text("Nom\nFonction" if lower else "Abc", 0.0, 2.0, "center", 24 if lower else 30,
+                           sub_size=60 if lower else 100, box=True, box_shape=key, box_opacity=100,
+                           box_color="#3D6BFF", box_border_color="#FFD43B"))
 
 
 class TextPage(Page):
@@ -433,7 +609,12 @@ class TextPage(Page):
         self.position = Segments(("En haut", "Au centre", "En bas"))
         self.position.picked.connect(lambda i: editor.edit(position=self.places[i]))
         inner.addWidget(self.position)
+        self.sides = ("left", "center", "right")
+        self.side = Segments(("À gauche", "Au milieu", "À droite"))
+        self.side.picked.connect(lambda i: editor.edit(align=self.sides[i]))
+        inner.addWidget(self.side)
         self.bind(inner, Level("Taille", 40, 3, percent), "size")
+        self.bind(inner, Level("Taille des lignes suivantes", 100, 20, percent), "sub_size")
         self.bind(inner, Level("Espace entre les lettres", 60, 0, percent), "spacing")
         row = QHBoxLayout()
         self.bind(row, QCheckBox("Gras"), "bold")
@@ -444,7 +625,14 @@ class TextPage(Page):
         box.addStretch()
 
         box = self.card()
-        self.styles = Gallery({k: k for k in titles.STYLES}, style_art)
+        self.family = Select("Famille de styles")
+        self.family.addItem("Tous les styles", "")
+        for name in styles.GROUPS:
+            self.family.addItem(name, name)
+        self.family.currentIndexChanged.connect(
+            lambda _i: self.styles.show_only(list(styles.GROUPS.get(self.family.currentData(), styles.STYLES))))
+        box.addWidget(self.family)
+        self.styles = Gallery({k: k for k in styles.STYLES}, style_art)
         self.styles.group.setExclusive(False)
         for c in self.styles.choices.values():
             c.setCheckable(False)
@@ -475,15 +663,25 @@ class TextPage(Page):
 
         box = self.card()
         self.bind(box, Swatches("Couleur du texte"), "color", title="Couleur du texte")
+        self.blends = [self._blend(box, "color", "color2", "color_angle", "Texte")]
+        self.bind(box, Swatches("Couleur des lignes suivantes"), "sub_color",
+                  title="Couleur des lignes suivantes")
         self.bind(box, Level("Opacité de l'ensemble", 100, 5, percent), "opacity")
         self.bind(box, Level("Contour des lettres", 25, 0, percent), "outline")
         self.bind(box, Swatches("Couleur du contour"), "outline_color", title="Couleur du contour")
         self.bind(box, QCheckBox("Ombre"), "shadow")
+        self.bind(box, Level("Lueur néon", 100, 0, percent), "glow")
+        self.bind(box, Swatches("Couleur de la lueur"), "glow_color", title="Couleur de la lueur")
+        self.bind(box, Level("Relief 3D", 40, 0, percent), "depth")
+        self.bind(box, Swatches("Couleur du relief"), "depth_color", title="Couleur du relief")
         box.addStretch()
 
         box = self.card()
         self.bind(box, QCheckBox("Étiquette derrière le texte"), "box")
+        shapes = self.bind(box, Gallery(labels.SHAPES, label_art), "box_shape", title="Forme")
+        shapes.picked.connect(lambda _k: self.fields["box"][0].setChecked(True))
         self.bind(box, Swatches("Couleur de l'étiquette"), "box_color", title="Couleur de l'étiquette")
+        self.blends.append(self._blend(box, "box_color", "box_color2", "box_angle", "Étiquette"))
         self.bind(box, Level("Opacité de l'étiquette", 100, 0, percent), "box_opacity")
         self.bind(box, Level("Coins arrondis", 100, 0, percent), "box_radius")
         self.bind(box, Level("Bordure de l'étiquette", 25, 0, percent), "box_border")
@@ -512,9 +710,23 @@ class TextPage(Page):
             self.editor.show_moment(max(t.start, t.start + t.duration - length - 0.3), length + 0.3,
                                     t.start + t.duration / 2)
 
+    def _blend(self, box, *fields):
+        blend = Blend(self, *fields)
+        blend.picked.connect(self._set)
+        box.addWidget(blend)
+        return blend
+
     def _apply_style(self, name):
+        values = styles.STYLES[name]
+        text = self.editor.current().text
+        if name in styles.GROUPS[styles.LOWER] and "\n" not in text:
+            values = values | {"text": f"{text}\nTa fonction"}
+        self._set(values)
+
+    def _set(self, values):
+        """Change plusieurs réglages en une seule étape annulable."""
         self.editor.new_step()
-        self.editor.edit(**titles.STYLES[name])
+        self.editor.edit(**values)
         self.editor.new_step()
         self.load(self.editor.current())
 
@@ -544,8 +756,11 @@ class TextPage(Page):
             self.edit.setPlainText(item.text)
         self.options.setVisible(text)
         self.rail.setVisible(text)
+        for blend in self.blends:
+            blend.show_for(item)
         if text:
             self.position.set(self.places.index(item.position))
+            self.side.set(self.sides.index(item.align))
         else:
             self.rail.set(0)
         self.loading = False

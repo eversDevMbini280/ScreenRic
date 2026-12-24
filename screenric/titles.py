@@ -1,10 +1,12 @@
 """Dessin des textes et des cartons, commun à l'aperçu et à l'export."""
 import math
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontInfo, QFontMetricsF, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPen)
 
-from . import fonts
+from . import fonts, labels
 
 INK, PAPER = QColor("#150F26"), QColor("#FBF7FF")
 ANIMATIONS = {
@@ -15,38 +17,6 @@ ANIMATIONS = {
     "rain": "Pluie", "letters": "Lettres pop", "wave": "Vague", "tumble": "Culbute",
     "scatter": "Éclaté", "twinkle": "Scintille", "zoomletters": "Lettres zoom"}
 LETTERS = ("cascade", "rain", "letters", "wave", "tumble", "scatter", "twinkle", "zoomletters")
-
-
-def _style(**values):
-    base = {"font": "", "spacing": 0, "bold": True, "italic": False, "color": "#FFFFFF", "outline": 0,
-            "outline_color": "#000000", "shadow": False, "box": False, "box_color": "#150F26",
-            "box_opacity": 100, "box_radius": 25, "box_border": 0, "box_border_color": "#FFFFFF"}
-    return base | values
-
-
-# Modèles prêts à l'emploi : police, couleurs, contour et étiquette choisis ensemble.
-STYLES = {
-    "Classique": _style(color="#FBF7FF", box=True, box_opacity=84),
-    "Impact": _style(font="Anton", outline=8, bold=False),
-    "Punch": _style(font="Bangers", color="#FFD43B", outline=9, shadow=True, bold=False),
-    "Titre net": _style(font="Bebas Neue", spacing=6, bold=False, shadow=True),
-    "Surligné": _style(font="Montserrat", color="#000000", box=True, box_color="#FFD43B", box_radius=0),
-    "Bandeau": _style(font="Archivo Black", box=True, box_color="#E3171B", box_radius=0, bold=False),
-    "Bulle": _style(font="Fredoka", color="#150F26", box=True, box_color="#FFFFFF", box_radius=100),
-    "Élégant": _style(font="Playfair Display", italic=True, shadow=True, bold=False),
-    "Luxe": _style(font="Cinzel", color="#F0D9A0", spacing=12, bold=False),
-    "Magazine": _style(font="Abril Fatface", color="#FFFFFF", bold=False, shadow=True),
-    "Signature": _style(font="Great Vibes", bold=False, shadow=True),
-    "Feutre": _style(font="Permanent Marker", color="#FF8A3D", outline=5, bold=False),
-    "Bonbon": _style(font="Cherry Bomb One", color="#FF5FA8", outline=10, outline_color="#FFFFFF", bold=False),
-    "Rétro": _style(font="Shrikhand", color="#FFB25E", outline=6, outline_color="#5A1E3C", shadow=True, bold=False),
-    "Enseigne": _style(font="Monoton", color="#2EC4F0", bold=False),
-    "Jeu vidéo": _style(font="Press Start 2P", color="#37D67A", outline=8, bold=False),
-    "Futur": _style(font="Orbitron", color="#2EC4F0", spacing=8, box=True, box_color="#0B1030",
-                    box_opacity=80, box_border=4, box_border_color="#2EC4F0"),
-    "Machine": _style(font="Special Elite", color="#150F26", box=True, box_color="#F4EBDD",
-                      box_radius=0, bold=False),
-}
 
 
 def span(item):
@@ -85,6 +55,18 @@ def _color(name, opacity):
     return c
 
 
+def fill(color, color2, angle, rect, opacity=100):
+    """Couleur unie, ou dégradé qui traverse `rect` dans la direction `angle`."""
+    if not color2:
+        return QBrush(_color(color, opacity))
+    a = math.radians(angle)
+    way = QPointF(math.cos(a), math.sin(a)) * (abs(math.cos(a)) * rect.width() + abs(math.sin(a)) * rect.height()) / 2
+    shades = QLinearGradient(rect.center() - way, rect.center() + way)
+    shades.setColorAt(0, _color(color, opacity))
+    shades.setColorAt(1, _color(color2, opacity))
+    return QBrush(shades)
+
+
 def draw(painter, rect, item, t=None):
     """`item` est un Text, ou un Clip de type carton. `t` : instant de l'animation, None = au repos."""
     painter.save()
@@ -110,25 +92,69 @@ def _card(p, rect, item, base):
                Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignVCenter, item.text)
 
 
+def _weigh(font, weight):
+    """Graisse, aussi pour les polices variables, qui sinon restent à leur trait le plus fin."""
+    if any(bytes(axis.tag().toString()) == b"wght" for axis in QFontInfo(font).variableAxes()):
+        # Ne pas demander aussi un gras : il s'ajouterait à celui de la police.
+        font.setVariableAxis(QFont.Tag("wght"), float(weight))
+    else:
+        font.setWeight(weight)
+
+
 def _text(p, rect, item, base, name, k):
     if item.font:
         fonts.families()
     font = QFont(item.font or p.font().family())
     size = max(6, round(base * item.size / 100))
     font.setPixelSize(size)
-    font.setWeight(QFont.Bold if item.bold else QFont.Normal)
+    _weigh(font, QFont.Bold if item.bold else QFont.Normal)
     font.setItalic(item.italic)
     gap = size * item.spacing / 100
     font.setLetterSpacing(QFont.AbsoluteSpacing, gap)
     fm = QFontMetricsF(font)
     pad = size * 0.4
     room = rect.width() * 0.88 - 2 * pad
-    lines = _wrap(item.text, fm, room)
-    width, height = max(map(fm.horizontalAdvance, lines)), fm.height() * len(lines)
+    head, _, rest = item.text.partition("\n")
+    small = bool(rest.strip()) and (item.sub_size != 100 or bool(item.sub_color))
+    if small:  # le nom en grand, la fonction en plus petit dessous
+        low = QFont(font)
+        low.setPixelSize(max(5, round(size * item.sub_size / 100)))
+        _weigh(low, QFont.DemiBold if item.bold else QFont.Normal)
+        low.setLetterSpacing(QFont.AbsoluteSpacing, gap * item.sub_size / 100)
+        lfm = QFontMetricsF(low)
+        rows = [(line, font, fm) for line in _wrap(head, fm, room)]
+        first = len(rows)
+        rows += [(line, low, lfm) for line in _wrap(rest, lfm, room)]
+    else:
+        rows = [(line, font, fm) for line in _wrap(item.text, fm, room)]
+        first = len(rows)
+    lines, air = [row[0] for row in rows], size * 0.14 if small else 0.0
+    width = max(m.horizontalAdvance(line) for line, _f, m in rows)
+    height = sum(m.height() for _l, _f, m in rows) + air
     edge = rect.height() * 0.07 + pad
     top = {"top": rect.top() + edge, "center": rect.center().y() - height / 2}.get(
         item.position, rect.bottom() - edge - height)
     box = QRectF(rect.center().x() - width / 2, top, width, height)
+    label, shapes = box.adjusted(-pad * 1.4, -pad * 0.7, pad * 1.4, pad * 0.7), []
+    if item.box:
+        cut = pad * 0.7 + fm.height() * first + air / 2 if small else None
+        shapes = _shapes(item, label, size, cut, pad * 1.4)
+    around = box.adjusted(-pad * 3, -pad * 3, pad * 3, pad * 3)  # tout ce qui sera dessiné
+    edges = QRectF(label if item.box else box)
+    for path, _role in shapes:
+        edges = edges.united(path.boundingRect().translated(label.topLeft()))
+    side = rect.width() * 0.06
+    if item.align == "left":
+        move = rect.left() + side - edges.left()
+    elif item.align == "right":
+        move = rect.right() - side - edges.right()
+    else:  # au milieu, mais jamais hors de l'image si l'étiquette peut y tenir
+        spare = max(0.0, rect.width() * 0.96 - edges.width()) / 2
+        off = edges.center().x() - rect.center().x()
+        move = max(-spare, min(spare, off)) - off
+    for r in (box, label, edges, around):
+        r.translate(move, 0)
+    around = around.united(edges)
 
     # ---- animation : opacité, déplacement, rotation, échelle, lettres visibles
     ease, left = 1 - (1 - k) ** 3, 1 - k
@@ -179,24 +205,22 @@ def _text(p, rect, item, base, name, k):
     p.scale(max(0.01, sx), max(0.01, sy))
     p.translate(-box.center())
     if name == "wipe":
-        around = box.adjusted(-pad * 3, -pad * 3, pad * 3, pad * 3)
         around.setWidth(around.width() * k)
         p.setClipRect(around, Qt.IntersectClip)
 
     # ---- étiquette
     if item.box and shown != 0:
-        label = box.adjusted(-pad * 1.4, -pad * 0.7, pad * 1.4, pad * 0.7)
-        radius = item.box_radius / 100 * label.height() / 2
-        border = item.box_border / 100 * size
-        p.setPen(QPen(QColor(item.box_border_color), border) if border else Qt.NoPen)
-        p.setBrush(_color(item.box_color, item.box_opacity))
-        p.drawRoundedRect(label, radius, radius)
+        _label(p, label, item, size, shapes)
 
     # ---- lettres
-    path, y = QPainterPath(), box.top() + fm.ascent()
-    letters = []  # (lettre, position), pour les animations lettre par lettre
-    for line in lines:
-        x = box.center().x() - (fm.horizontalAdvance(line) - gap) / 2
+    path, under, y = QPainterPath(), QPainterPath(), box.top()  # under : la seconde ligne
+    letters = []  # (lettre, position, police), pour les animations lettre par lettre
+    for number, (line, face, m) in enumerate(rows):
+        wide = m.horizontalAdvance(line)
+        x = {"left": box.left(), "right": box.right() - wide}.get(
+            item.align, box.center().x() - (wide - gap) / 2)
+        y += air if number == first else 0
+        base_line = y + m.ascent()
         if shown is None:
             visible = line
         elif name == "words":  # on compte les lettres, pas les espaces
@@ -211,18 +235,20 @@ def _text(p, rect, item, base, name, k):
         else:
             visible, shown = line[:shown], max(0, shown - len(line))
         if name in LETTERS:
-            letters += [(c, QPointF(x + fm.horizontalAdvance(line[:n]), y))
+            letters += [(c, QPointF(x + m.horizontalAdvance(line[:n]), base_line), face, m, number >= first)
                         for n, c in enumerate(line) if c.strip()]
         else:
-            path.addText(QPointF(x, y), font, visible)
-        y += fm.height()
+            (under if number >= first else path).addText(QPointF(x, base_line), face, visible)
+        y += m.height()
     if name not in LETTERS:
-        _ink(p, path, item, size)
+        _ink(p, path, item, size, box)
+        if not under.isEmpty():
+            _ink(p, under, item, size * item.sub_size / 100, box, item.sub_color)
         return
-    for n, (c, at) in enumerate(letters):
+    for n, (c, at, face, m, second) in enumerate(letters):
         path = QPainterPath()
-        path.addText(at, font, c)
-        middle = QPointF(at.x() + fm.horizontalAdvance(c) / 2, at.y() - fm.capHeight() / 2)
+        path.addText(at, face, c)
+        middle = QPointF(at.x() + m.horizontalAdvance(c) / 2, at.y() - m.capHeight() / 2)
         # Chaque lettre part un peu après la précédente ; « scintille » les prend dans le désordre.
         order = (n * 7) % len(letters) if name == "twinkle" and len(letters) % 7 else n
         late = 0.6 * order / max(1, len(letters) - 1)
@@ -250,7 +276,8 @@ def _text(p, rect, item, base, name, k):
         p.rotate(turn)
         p.scale(max(0.01, zoom), max(0.01, zoom))
         p.translate(-middle)
-        _ink(p, path, item, size)
+        _ink(p, path, item, size * item.sub_size / 100 if second else size, box,
+             item.sub_color if second else "")
         p.restore()
 
 
@@ -259,15 +286,99 @@ def _overshoot(k):
     return 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
 
 
-def _ink(p, path, item, size):
+def _shapes(item, r, size, cut, pad):
+    radius = item.box_radius / 100 * r.height() / 2
+    return labels.paths(item.box_shape, round(r.width(), 1), round(r.height(), 1), round(radius, 1),
+                        cut and round(cut, 1), round(pad, 1))
+
+
+def _label(p, r, item, size, shapes):
+    border = item.box_border / 100 * size
+    p.save()
+    p.translate(r.topLeft())
+    body = fill(item.box_color, item.box_color2, item.box_angle, QRectF(0, 0, r.width(), r.height()),
+                item.box_opacity)
+    edge = QPen(QColor(item.box_border_color), border) if border else QPen(Qt.NoPen)
+    for path, role in shapes:
+        if role == "line":
+            p.strokePath(path, QPen(body, max(border, size * 0.07), Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+            continue
+        p.setPen(edge if role == "fill" else Qt.NoPen)
+        p.setBrush(_color(item.box_border_color, item.box_opacity) if role == "accent" else body)
+        p.drawPath(path)
+        if role == "dark":
+            p.fillPath(path, QColor(0, 0, 0, round(80 * item.box_opacity / 100)))
+    p.restore()
+
+
+def _ink(p, path, item, size, box, color=""):
     path.setFillRule(Qt.WindingFill)
+    border = QPen(QColor(item.outline_color), item.outline / 100 * size * 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    if item.depth:
+        # Le relief : la même silhouette répétée vers le bas à droite, du fond vers l'avant.
+        far = item.depth / 100 * size
+        steps = max(1, min(16, round(far)))
+        shape, at = _silhouette(path, item.depth_color, border.widthF() if item.outline else 0)
+        for i in range(steps, 0, -1):
+            p.drawImage(at + QPointF(far * i / steps, far * i / steps), shape)
+    if item.glow:
+        _halo(p, path, item.glow_color, item.glow / 100 * size * 0.5)
     if item.shadow:
         p.fillPath(path.translated(size * 0.05, size * 0.07), QColor(0, 0, 0, 150))
     if item.outline:
         # Le trait déborde des deux côtés ; les lettres sont repeintes par-dessus.
-        p.strokePath(path, QPen(QColor(item.outline_color), item.outline / 100 * size * 2,
-                                Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.fillPath(path, QColor(item.color))
+        p.strokePath(path, border)
+    p.fillPath(path, QColor(color) if color else fill(item.color, item.color2, item.color_angle, box))
+
+
+def _silhouette(path, color, border):
+    """(image, position) des lettres et de leur contour, d'une seule couleur."""
+    m = border / 2 + 2
+    r = path.boundingRect().adjusted(-m, -m, m, m).toAlignedRect()
+    image = QImage(r.size(), QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    q = QPainter(image)
+    q.setRenderHint(QPainter.Antialiasing)
+    q.translate(-r.topLeft())
+    if border:
+        q.strokePath(path, QPen(QColor(color), border, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    q.fillPath(path, QColor(color))
+    q.end()
+    return image, QPointF(r.topLeft())
+
+
+def _soften(a, r):
+    """Moyenne glissante de rayon `r` sur la première dimension."""
+    total = np.cumsum(np.pad(a, ((r + 1, r), (0, 0))), axis=0)
+    return (total[2 * r + 1:] - total[:-2 * r - 1]) / (2 * r + 1)
+
+
+def _halo(p, path, color, reach):
+    """Lueur : les lettres floutées en petit, puis agrandies."""
+    zoom, m = min(1.0, 5 / max(1.0, reach)), reach * 2.2
+    r = path.boundingRect().adjusted(-m, -m, m, m)
+    w, h = max(1, math.ceil(r.width() * zoom)), max(1, math.ceil(r.height() * zoom))
+    image = QImage(w, h, QImage.Format_Alpha8)
+    image.fill(0)
+    q = QPainter(image)
+    q.setRenderHint(QPainter.Antialiasing)
+    q.scale(zoom, zoom)
+    q.translate(-r.topLeft())
+    q.fillPath(path, QColor("black"))
+    q.end()
+    light = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w] / 255
+    wide, soft = light, max(1, round(reach * zoom * 0.6))
+    for _ in range(3):  # trois moyennes de suite donnent un flou doux
+        wide = _soften(_soften(wide, soft).T, soft).T
+    near = _soften(_soften(light, 1).T, 1).T
+    alpha = np.clip(wide * 1.5 + near * 0.6, 0, 1)[:, :, None]
+    c = QColor(color)
+    pixels = np.ascontiguousarray(np.rint(alpha * [c.blue(), c.green(), c.red(), 255]).astype(np.uint8))
+    glow = QImage(pixels.data, w, h, w * 4, QImage.Format_ARGB32_Premultiplied)
+    p.save()
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawImage(QRectF(r.left(), r.top(), w / zoom, h / zoom), glow)
+    p.restore()
 
 
 def draw_png(item, size, path, t=None):

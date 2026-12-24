@@ -607,3 +607,68 @@ def test_recording_a_zone_from_the_home_page(tmp_path, monkeypatch, answer):
     window.home.options()
     window.home.settings.sync()
     window.close()
+
+
+def test_wheel_gradient_shapes_and_style_families(editor):
+    from screenric import styles
+    editor.resize(1300, 720)
+    editor.player.seek(1.0)
+    editor.add_text()
+    wait(lambda: editor.panel.width() == editor.PANEL_WIDE)
+    page, text = editor.pages["text"], editor.project.texts[0]
+    page.rail.buttons[3].click()
+    colour = page.fields["color"][0]
+    colour.more.click()
+    assert colour.panel.isVisible()
+    middle = colour.wheel.rect().center()
+    QTest.mouseClick(colour.wheel, Qt.LeftButton, pos=middle + QPoint(55, 0))  # à droite : le rouge
+    red, green, blue = (int(text.color[i:i + 2], 16) for i in (1, 3, 5))
+    assert red > 240 and green < 70 and blue < 70
+    colour.code.setText("#12ab34")
+    colour.code.editingFinished.emit()
+    assert text.color == "#12AB34"
+    blend = page.blends[0]
+    blend.switch.click()
+    assert text.color2 and blend.more.isVisible()
+    editor.undo()
+    assert editor.project.texts[0].color2 == "" and editor.project.texts[0].color == "#12AB34"
+    editor.timeline.select(("text", 0))
+    text = editor.project.texts[0]
+    page.fields["box"][0].setChecked(False)
+    page.fields["box_shape"][0].choices["ribbon"].click()
+    assert text.box_shape == "ribbon" and text.box
+    page.family.setCurrentIndex(page.family.findData("Néon"))
+    assert not page.styles.choices["Classique"].isVisibleTo(page.styles)
+    page.styles.choices["Néon rose"].click()
+    assert text.glow == styles.STYLES["Néon rose"]["glow"] and not text.box
+
+
+def test_lower_third_adds_the_second_line(editor):
+    editor.player.seek(1.0)
+    editor.add_text()
+    page, text = editor.pages["text"], editor.project.texts[0]
+    page.styles.choices["Cible dorée"].click()
+    assert text.text == "Ton texte\nTa fonction" == page.edit.toPlainText()
+    assert (text.box_shape, text.align, text.position) == ("target", "left", "bottom")
+    page.side.group.button(2).click()
+    assert text.align == "right"
+
+
+def test_right_click_on_a_video_offers_open_and_delete():
+    from PySide6.QtGui import QContextMenuEvent
+
+    from screenric.ui.home import Library
+    videos, asked = Library(), []
+    videos.addItem("Ma vidéo")
+    videos.resize(400, 300)
+    videos.show()
+    videos.open_asked.connect(lambda: asked.append("open"))
+    videos.trash_asked.connect(lambda: asked.append("trash"))
+    at = videos.visualItemRect(videos.item(0)).center()
+    videos.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, at, videos.mapToGlobal(at)))
+    actions = videos.open_menu.actions()
+    assert [a.text() for a in actions] == ["Ouvrir", "Supprimer"] and videos.currentRow() == 0
+    for a in actions:
+        a.trigger()
+    assert asked == ["open", "trash"]
+    videos.open_menu.close()

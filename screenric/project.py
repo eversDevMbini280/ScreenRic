@@ -85,6 +85,18 @@ class Text:
     anim_out: str = "fade"
     anim_time: float = 0.3
     spacing: int = 0  # espace entre les lettres, en % de leur taille
+    color2: str = ""  # seconde couleur d'un dégradé ; vide : couleur unie
+    color_angle: int = 90  # 0 : de gauche à droite, 90 : de haut en bas
+    glow: int = 0
+    glow_color: str = "#FF3D9A"
+    depth: int = 0  # épaisseur du relief
+    depth_color: str = "#000000"
+    box_shape: str = "round"  # voir labels.SHAPES
+    box_color2: str = ""
+    box_angle: int = 0
+    align: str = "center"  # left | center | right
+    sub_size: int = 100  # taille des lignes après la première, en % de celle-ci
+    sub_color: str = ""  # vide : la couleur du texte
 
 
 @dataclass

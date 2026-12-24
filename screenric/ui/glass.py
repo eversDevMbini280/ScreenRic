@@ -175,8 +175,12 @@ class Tile(QAbstractButton):
         on, enabled, focus = self.isChecked(), self.isEnabled(), self.hasFocus()
         ink = QColor(theme.TEXT if on and enabled else theme.MUTED if on or enabled else theme.DIM)
         lift = 14 if self.underMouse() and enabled else 0
-        p.setPen(QPen(QColor(255, 255, 255, 255 if focus else 90 if on else 30), 1))
-        p.setBrush(QColor(255, 255, 255, (46 if on else 8) + lift))
+        chosen = on and enabled
+        edge, body = QColor(theme.LIT if chosen else "#FFFFFF"), QColor(theme.CHOSEN if chosen else "#FFFFFF")
+        edge.setAlpha(255 if chosen else 90 if on else 30)
+        body.setAlpha(225 + lift if chosen else (30 if on else 8) + lift)
+        p.setPen(QPen(QColor(theme.TEXT) if focus else edge, 1))
+        p.setBrush(body)
         p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 13, 13)
         theme.icon(self.shape, ink.name()).paint(p, QRect(13, 12, 20, 20))
         p.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap))
