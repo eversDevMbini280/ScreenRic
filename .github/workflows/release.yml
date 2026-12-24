@@ -18,6 +18,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: apt-get update && apt-get install -y python3-pyside6.qtgui python3-pyside6.qtsvg python3-pyside6.qtwidgets
       - run: packaging/build-deb.sh
+      - name: Sign the package
+        run: apt-get install -y gnupg && packaging/sign-deb.sh dist/ScreenRic-Ubuntu.deb
+        env:
+          SIGNING_GPG: ${{ secrets.SIGNING_GPG }}
       - name: Install it like a user would
         run: apt-get install -y ./dist/ScreenRic-Ubuntu.deb
       - name: Start the installed app
@@ -37,7 +41,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: package-ubuntu
-          path: dist/ScreenRic-Ubuntu.deb
+          path: dist/ScreenRic-Ubuntu.deb*
   windows:
     runs-on: windows-latest
     timeout-minutes: 30

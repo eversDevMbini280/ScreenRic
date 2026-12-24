@@ -14,4 +14,8 @@ do not know. The system therefore still warns you the first time:
 - **macOS:** try to open ScreenRic once, then go to System Settings, Privacy & Security, and click "Open Anyway". macOS also asks
   for permission to record the screen; the computer's sound cannot be recorded there.
 
+The Ubuntu package is signed too. To check it, download `ScreenRic-Ubuntu.deb.asc` and
+[our public key](https://github.com/eversDevMbini280/ScreenRic/blob/main/packaging/ubuntu-key.asc), then run `gpg --import ubuntu-key.asc` and
+`gpg --verify ScreenRic-Ubuntu.deb.asc ScreenRic-Ubuntu.deb`.
+
 Found a problem? [Tell us](https://github.com/eversDevMbini280/ScreenRic/issues). These versions include FFmpeg, which is under the GPL.
