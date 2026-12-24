@@ -11,10 +11,11 @@ def prepare_linux():
         return
     local = Path(sys.prefix) / "lib" / "xcb"
     try:
-        for name in ("util.so.1", "image.so.0", "keysyms.so.1", "icccm.so.4", "cursor.so.0"):
+        for name in ("render-util.so.0", "util.so.1", "image.so.0", "keysyms.so.1", "icccm.so.4", "cursor.so.0"):
             path = local / f"libxcb-{name}"
             ctypes.CDLL(str(path) if path.exists() else path.name, mode=ctypes.RTLD_GLOBAL)
-    except OSError:
+    except OSError as e:
+        print(f"Barre flottante limitée, il manque une bibliothèque : {e}", file=sys.stderr)
         return
     if os.environ.get("DISPLAY"):
         os.environ["QT_QPA_PLATFORM"] = "xcb"

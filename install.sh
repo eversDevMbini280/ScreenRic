@@ -36,13 +36,22 @@ if ! "$python" -c 'import ctypes; ctypes.CDLL("libxcb-cursor.so.0")' 2>/dev/null
   if command -v apt-get >/dev/null; then
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
-    (cd "$tmp" && apt-get download libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-util1 libxcb-image0 >/dev/null
+    (cd "$tmp" && apt-get download libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-util1 libxcb-image0 libxcb-render-util0 >/dev/null
      for deb in *.deb; do dpkg-deb -x "$deb" out; done)
     mkdir -p "$app/venv/lib/xcb"
     cp -P "$tmp"/out/usr/lib/*/*.so* "$app/venv/lib/xcb/"
   else
     echo "Installe libxcb-cursor avec ton gestionnaire de paquets pour que la barre reste au premier plan."
   fi
+fi
+
+if [[ -n "${DISPLAY:-}" ]] && ! env -u QT_QPA_PLATFORM "$app/venv/bin/python" -s -c "
+import os, sys
+from screenric.__main__ import prepare_linux
+prepare_linux()
+from PySide6.QtGui import QGuiApplication
+sys.exit(QGuiApplication([]).platformName() != 'xcb')"; then
+  echo "Attention : la barre flottante ne pourra pas rester au premier plan sur ce bureau."
 fi
 
 QT_QPA_PLATFORM=offscreen "$app/venv/bin/python" -s -c "

@@ -187,8 +187,7 @@ class RecordButton(QWidget):
             b.setFixedHeight(self.HEIGHT)
             b.setIconSize(QSize(17, 17))
             b.setCursor(Qt.PointingHandCursor)
-        self.main.clicked.connect(lambda: (self.record_clicked if self.state == "idle"
-                                           else self.stop_clicked).emit())
+        self.main.clicked.connect(self._pressed)
         self.pause.clicked.connect(self.pause_clicked)
         self.pause.setStyleSheet("padding: 0; border-radius: 14px;")
         self.slide = QVariantAnimation(self, duration=260, easingCurve=QEasingCurve.OutCubic)
@@ -198,6 +197,12 @@ class RecordButton(QWidget):
         self.state, self.time = "", "00:00"
         self._reveal(0)
         self.set_state("idle")
+
+    def _pressed(self):
+        if self.state == "idle":
+            self.record_clicked.emit()
+        elif self.state in ("recording", "paused"):
+            self.stop_clicked.emit()
 
     def _reveal(self, width):
         self.layout().setSpacing(min(8, width))
@@ -212,8 +217,8 @@ class RecordButton(QWidget):
         live = state in ("recording", "paused")
         self.main.setProperty("role", "record" if state == "idle" else "live")
         self.main.style().polish(self.main)
-        self.main.setEnabled(state == "idle" or live)
-        self.main.setIcon(theme.icon("stop", "#FFFFFF") if live else QIcon())
+        self.main.setEnabled(state != "saving")
+        self.main.setIcon(theme.icon("stop", "#FFFFFF") if live or state == "waiting" else QIcon())
         resume = state == "paused"
         name = "Reprendre" if resume else "Mettre en pause"
         self.pause.setIcon(theme.icon("record" if resume else "pause",
@@ -222,7 +227,7 @@ class RecordButton(QWidget):
         self.pause.setAccessibleName(name)
         self.pause.setEnabled(live)
         self._caption()
-        end = self.HEIGHT if live else 0
+        end = self.HEIGHT if live or state == "waiting" else 0
         if self.isVisible():
             self.slide.stop()
             self.slide.setStartValue(self.pause.width() if self.pause.isVisible() else 0)
@@ -236,7 +241,7 @@ class RecordButton(QWidget):
         self._caption()
 
     def _caption(self):
-        self.main.setText({"idle": "Enregistrer", "waiting": "Choisis quoi filmer…",
+        self.main.setText({"idle": "Enregistrer", "waiting": "Arrêter  00:00",
                            "recording": f"Arrêter  {self.time}", "paused": f"En pause  {self.time}",
                            "saving": "Sauvegarde…"}[self.state])
         self.main.setAccessibleName("Arrêter l'enregistrement" if self.state in ("recording", "paused")

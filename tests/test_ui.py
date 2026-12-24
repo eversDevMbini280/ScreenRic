@@ -147,6 +147,7 @@ def test_record_button_transforms(tmp_path, monkeypatch):
     dock.main.click()
     wait(lambda: dock.pause.width() == dock.HEIGHT)
     assert dock.main.text().startswith("Arrêter")
+    wait(lambda: dock.state == "recording")
     assert not window.home.checks["mic"].isEnabled()
     dock.pause.click()
     assert dock.main.text().startswith("En pause") and window.bar.paused
@@ -157,3 +158,35 @@ def test_record_button_transforms(tmp_path, monkeypatch):
     assert dock.main.text() == "Enregistrer"
     assert window.recorder is None and window.home.checks["mic"].isEnabled()
     window.home.settings.sync()
+
+
+def test_control_bar_can_be_dragged_from_anywhere():
+    """Glisser déplace la barre, même depuis un bouton, sans déclencher ce bouton."""
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from screenric.ui.floating import ControlBar
+
+    app = QApplication.instance() or QApplication([])
+    bar = ControlBar()
+    clicks = []
+    bar.pause_clicked.connect(lambda: clicks.append("pause"))
+    bar.stop_clicked.connect(lambda: clicks.append("stop"))
+    bar.show()
+    bar.move(400, 300)
+
+    def send(widget, kind, where, button, held):
+        app.sendEvent(widget, QMouseEvent(kind, QPointF(widget.mapFromGlobal(where)),
+                                          QPointF(where), button, held, Qt.NoModifier))
+
+    for widget in (bar, bar.pause, bar.stop):
+        before, grip = bar.pos(), widget.mapToGlobal(QPoint(6, 6))
+        send(widget, QEvent.MouseButtonPress, grip, Qt.LeftButton, Qt.LeftButton)
+        for i in range(1, 6):
+            send(widget, QEvent.MouseMove, grip + QPoint(-10 * i, 6 * i), Qt.NoButton, Qt.LeftButton)
+        send(widget, QEvent.MouseButtonRelease, grip + QPoint(-50, 30), Qt.LeftButton, Qt.NoButton)
+        assert bar.pos() - before == QPoint(-50, 30)
+    assert clicks == []
+    QTest.mouseClick(bar.pause, Qt.LeftButton)
+    assert clicks == ["pause"]
+    bar.close()

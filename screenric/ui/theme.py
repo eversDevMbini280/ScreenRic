@@ -11,7 +11,7 @@ BG = "#150F26"
 SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#30FFFFFF"
 SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
 TEXT, MUTED, DIM = "#FBF7FF", "#DDD3EE", "#9486B3"
-REC, DEEP = "#FF4F3A", "#D42A1C"  # le rouge des commandes ; DEEP porte du texte blanc
+REC, DEEP = "#FF4F3A", "#E3171B"  # DEEP : rouge franc des boutons à texte blanc
 # Une couleur par piste, reprise partout où cette piste apparaît.
 MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
 
@@ -35,12 +35,12 @@ QPushButton[role="primary"] {{ background: {TEXT}; color: {BG}; border-color: {T
 QPushButton[role="primary"]:hover {{ background: #E6DAFB; }}
 QPushButton[role="primary"]:focus {{ border: 1px solid {REC}; }}
 QPushButton[role="primary"]:disabled {{ background: {SURFACE}; color: {DIM}; border-color: {LINE}; }}
-QPushButton[role="record"] {{ color: {BG}; font-weight: 600; font-size: 14px; border-radius: 14px;
-  border: 1px solid {REC}; background: {REC}; }}
-QPushButton[role="record"]:hover {{ background: #FF6A57; }}
+QPushButton[role="record"] {{ color: #FFFFFF; font-weight: 600; font-size: 14px; border-radius: 14px;
+  border: 1px solid {DEEP}; background: {DEEP}; }}
+QPushButton[role="record"]:hover {{ background: #C81015; }}
 QPushButton[role="live"] {{ color: #FFFFFF; font-weight: 600; font-size: 14px; border-radius: 14px;
   border: 1px solid {DEEP}; background: {DEEP}; }}
-QPushButton[role="live"]:hover {{ background: #BC2216; }}
+QPushButton[role="live"]:hover {{ background: #C81015; }}
 QPushButton[role="live"]:focus {{ border-color: {TEXT}; }}
 QPushButton[role="live"]:disabled {{ color: {MUTED}; background: {SURFACE}; border-color: {LINE}; }}
 QPushButton[role="record"]:focus {{ border: 1px solid {TEXT}; }}

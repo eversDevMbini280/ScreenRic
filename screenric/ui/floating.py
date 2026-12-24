@@ -1,7 +1,7 @@
 """Fenêtres flottantes pendant l'enregistrement : barre de contrôle et bulle webcam."""
 import sys
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtMultimedia import QCamera, QMediaCaptureSession, QMediaDevices, QVideoSink
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
@@ -17,21 +17,50 @@ class Floating(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setCursor(Qt.OpenHandCursor)
-        self._grab = QPoint()
+        self._grab = self._start = QPoint()
+        self._dragging = False
 
     def mousePressEvent(self, e):
-        self._grab = e.globalPosition().toPoint() - self.pos()
+        self._hold(e)
         self.setCursor(Qt.ClosedHandCursor)
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.LeftButton:
-            area = QGuiApplication.primaryScreen().virtualGeometry()
-            p = e.globalPosition().toPoint() - self._grab
-            self.move(max(area.left(), min(p.x(), area.right() - self.width())),
-                      max(area.top(), min(p.y(), area.bottom() - self.height())))
+            self._drag(e)
 
     def mouseReleaseEvent(self, _e):
         self.setCursor(Qt.OpenHandCursor)
+
+    def _hold(self, e):
+        self._start = e.globalPosition().toPoint()
+        self._grab = self._start - self.pos()
+
+    def _drag(self, e):
+        if QGuiApplication.platformName().startswith("wayland"):
+            self.windowHandle().startSystemMove()  # Wayland : seul le bureau peut déplacer
+            return
+        area = QGuiApplication.primaryScreen().virtualGeometry()
+        p = e.globalPosition().toPoint() - self._grab
+        self.move(max(area.left(), min(p.x(), area.right() - self.width())),
+                  max(area.top(), min(p.y(), area.bottom() - self.height())))
+
+    def eventFilter(self, button, e):
+        """Un bouton reste cliquable, mais glisser depuis lui déplace la fenêtre."""
+        if e.type() == QEvent.MouseButtonPress:
+            self._hold(e)
+            self._dragging = False
+        elif e.type() == QEvent.MouseMove and e.buttons() & Qt.LeftButton:
+            far = (e.globalPosition().toPoint() - self._start).manhattanLength()
+            if self._dragging or far >= QGuiApplication.styleHints().startDragDistance():
+                self._dragging = True
+                button.setDown(False)
+                self._drag(e)
+            return True
+        elif e.type() == QEvent.MouseButtonRelease and self._dragging:
+            self._dragging = False
+            button.setDown(False)
+            return True
+        return super().eventFilter(button, e)
 
 
 class ControlBar(Floating):
@@ -59,6 +88,7 @@ class ControlBar(Floating):
         b.setStyleSheet("padding: 0;")
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(signal)
+        b.installEventFilter(self)
         return b
 
     def appear(self):

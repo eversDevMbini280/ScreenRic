@@ -64,8 +64,13 @@ class MainWindow(QMainWindow):
         if self.home.checks["webcam"].isChecked():
             self.bubble = WebcamBubble()
             self.bubble.appear()
-        self.showMinimized()
-        self.recorder.begin()
+        # Le temps de voir le bouton se transformer, puis la fenêtre s'efface de l'écran filmé.
+        QTimer.singleShot(700, self, self._begin)
+
+    def _begin(self):
+        if self.recorder:
+            self.showMinimized()
+            self.recorder.begin()
 
     def _started(self):
         self.since = time.monotonic()
