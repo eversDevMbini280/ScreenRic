@@ -369,7 +369,12 @@ class Gallery(QWidget):
             self.grid.addWidget(self.choices[key], i // self.columns, i % self.columns)
 
     def set(self, key):
-        self.choices.get(key, next(iter(self.choices.values()))).setChecked(True)
+        if key in self.choices:
+            self.choices[key].setChecked(True)
+        elif checked := self.group.checkedButton():  # valeur réglée ailleurs : rien n'est coché ici
+            self.group.setExclusive(False)
+            checked.setChecked(False)
+            self.group.setExclusive(True)
 
 
 class Segments(QWidget):
@@ -577,21 +582,36 @@ class FontList(QListWidget):
 
 
 def style_art(p, r, key, _k):
-    style, lower = styles.STYLES[key], key in styles.GROUPS[styles.LOWER]
-    look = style | {"position": "center", "size": 20 if lower else 40, "align": "center"}
-    titles.draw(p, r, Text("Ton nom\nTa fonction" if lower else "Style", 0.0, 2.0, **look))
+    titles.draw(p, r, Text("Style", 0.0, 2.0, "center", 40, box=False, **styles.STYLES[key]))
 
 
-def label_art(p, r, key, _k):
-    lower = key in labels.LOWER
-    titles.draw(p, r, Text("Nom\nFonction" if lower else "Abc", 0.0, 2.0, "center", 24 if lower else 30,
-                           sub_size=60 if lower else 100, box=True, box_shape=key, box_opacity=100,
+def ready_label_art(p, r, key, _k):
+    titles.draw(p, r, Text("Abc", 0.0, 2.0, "center", 34, **styles.LABELS[key]))
+
+
+def interview_art(p, r, key, _k):
+    look = styles.INTERVIEW[key] | {"position": "center", "size": 20, "align": "center"}
+    titles.draw(p, r, Text("Ton nom\nTa fonction", 0.0, 2.0, **look))
+
+
+def shape_art(p, r, key, _k):
+    titles.draw(p, r, Text("Abc", 0.0, 2.0, "center", 30, box=True, box_shape=key, box_opacity=100,
                            box_color="#3D6BFF", box_border_color="#FFD43B"))
+
+
+def models(names, art, picked):
+    """Galerie de modèles : on clique pour appliquer, rien ne reste coché."""
+    gallery = Gallery({k: k for k in names}, art)
+    gallery.group.setExclusive(False)
+    for c in gallery.choices.values():
+        c.setCheckable(False)
+    gallery.picked.connect(picked)
+    return gallery
 
 
 class TextPage(Page):
     MENU = (("Texte", "text"), ("Styles", "style"), ("Police", "font"), ("Couleur", "drop"),
-            ("Étiquette", "tag"), ("Entrée", "enter"), ("Sortie", "leave"))
+            ("Étiquette", "tag"), ("Interview", "badge"), ("Entrée", "enter"), ("Sortie", "leave"))
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -627,16 +647,12 @@ class TextPage(Page):
         box = self.card()
         self.family = Select("Famille de styles")
         self.family.addItem("Tous les styles", "")
-        for name in styles.GROUPS:
+        for name in styles.TEXT:
             self.family.addItem(name, name)
         self.family.currentIndexChanged.connect(
-            lambda _i: self.styles.show_only(list(styles.GROUPS.get(self.family.currentData(), styles.STYLES))))
+            lambda _i: self.styles.show_only(list(styles.TEXT.get(self.family.currentData(), styles.STYLES))))
         box.addWidget(self.family)
-        self.styles = Gallery({k: k for k in styles.STYLES}, style_art)
-        self.styles.group.setExclusive(False)
-        for c in self.styles.choices.values():
-            c.setCheckable(False)
-        self.styles.picked.connect(self._apply_style)
+        self.styles = models(styles.STYLES, style_art, self._apply_style)
         box.addWidget(self.styles)
         box.addStretch()
 
@@ -678,15 +694,33 @@ class TextPage(Page):
 
         box = self.card()
         self.bind(box, QCheckBox("Étiquette derrière le texte"), "box")
-        shapes = self.bind(box, Gallery(labels.SHAPES, label_art), "box_shape", title="Forme")
+        self.kind = Segments(("Toutes prêtes", "À ma façon"))
+        box.addWidget(self.kind)
+        self.labels = models(styles.LABELS, ready_label_art, lambda name: self._set(styles.LABELS[name]))
+        box.addWidget(self.labels)
+        self.custom = QWidget()
+        own = QVBoxLayout(self.custom)
+        own.setContentsMargins(0, 0, 0, 0)
+        own.setSpacing(8)
+        free = {k: v for k, v in labels.SHAPES.items() if k not in labels.LOWER}
+        shapes = self.bind(own, Gallery(free, shape_art), "box_shape", title="Forme")
         shapes.picked.connect(lambda _k: self.fields["box"][0].setChecked(True))
-        self.bind(box, Swatches("Couleur de l'étiquette"), "box_color", title="Couleur de l'étiquette")
-        self.blends.append(self._blend(box, "box_color", "box_color2", "box_angle", "Étiquette"))
-        self.bind(box, Level("Opacité de l'étiquette", 100, 0, percent), "box_opacity")
-        self.bind(box, Level("Coins arrondis", 100, 0, percent), "box_radius")
-        self.bind(box, Level("Bordure de l'étiquette", 25, 0, percent), "box_border")
-        self.bind(box, Swatches("Couleur de la bordure"), "box_border_color",
+        self.bind(own, Swatches("Couleur de l'étiquette"), "box_color", title="Couleur de l'étiquette")
+        self.blends.append(self._blend(own, "box_color", "box_color2", "box_angle", "Étiquette"))
+        self.bind(own, Level("Opacité de l'étiquette", 100, 0, percent), "box_opacity")
+        self.bind(own, Level("Coins arrondis", 100, 0, percent), "box_radius")
+        self.bind(own, Level("Bordure de l'étiquette", 25, 0, percent), "box_border")
+        self.bind(own, Swatches("Couleur de la bordure"), "box_border_color",
                   title="Couleur de la bordure")
+        box.addWidget(self.custom)
+        self.custom.hide()
+        self.kind.picked.connect(lambda i: (self.labels.setVisible(i == 0), self.custom.setVisible(i == 1)))
+        box.addStretch()
+
+        box = self.card()
+        box.addWidget(label("Première ligne : le nom. Deuxième ligne : la fonction.", "muted"))
+        self.interview = models(styles.INTERVIEW, interview_art, self._apply_interview)
+        box.addWidget(self.interview)
         box.addStretch()
 
         for field in ("anim_in", "anim_out"):
@@ -699,7 +733,7 @@ class TextPage(Page):
     def open(self, i):
         super().open(i)
         if hasattr(self, "time"):
-            self.time.setVisible(i >= 5)
+            self.time.setVisible(i >= 6)
 
     def demo(self, field):
         t = self.editor.current()
@@ -717,11 +751,14 @@ class TextPage(Page):
         return blend
 
     def _apply_style(self, name):
-        values = styles.STYLES[name]
+        """Ne change que les lettres : une étiquette ou un bandeau choisi reste en place."""
+        item, plain = self.editor.current(), Text("", 0.0)
+        untouched = all(getattr(item, k) == getattr(plain, k) for k in ("box_shape", "box_color", "box_color2"))
+        self._set(styles.STYLES[name] | ({"box": False} if untouched else {}))
+
+    def _apply_interview(self, name):
         text = self.editor.current().text
-        if name in styles.GROUPS[styles.LOWER] and "\n" not in text:
-            values = values | {"text": f"{text}\nTa fonction"}
-        self._set(values)
+        self._set(styles.INTERVIEW[name] | ({} if "\n" in text else {"text": f"{text}\nTa fonction"}))
 
     def _set(self, values):
         """Change plusieurs réglages en une seule étape annulable."""

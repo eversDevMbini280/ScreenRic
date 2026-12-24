@@ -1,4 +1,4 @@
-"""Modèles de texte prêts à l'emploi : police, couleurs, effets et étiquette choisis ensemble."""
+"""Modèles prêts à l'emploi : styles de texte, étiquettes et bandeaux d'interview."""
 
 
 def _style(font="", **values):
@@ -27,30 +27,32 @@ def _lower(font, shape, accent="#F5B921", sub_color="#FFFFFF", box_color="#12131
                 sub_color=sub_color, box_radius=0) | place | values
 
 
-LOWER = "Lower thirds"
-GROUPS = {
-    LOWER: {
-        "Cible dorée": _lower("Montserrat", "target"),
-        "Ligne dorée": _lower("Montserrat", "cross"),
-        "Trait doré": _lower("Montserrat", "side"),
-        "Bande dorée": _lower("Montserrat", "band", sub_color="#150F26"),
-        "Souligné fin": _lower("Raleway", "under", spacing=4),
-        "Papier": _lower("Montserrat", "boxes", color="#12131A", sub_color="#12131A", box_color="#FFFFFF"),
-        "Carré violet": _lower("Poppins", "square", accent="#7A2BE2", color="#12131A", sub_color="#5A5A66",
-                               box_color="#FFFFFF"),
-        "Losange rouge": _lower("Oswald", "diamond", accent="#E0194B"),
-        "Équerre": _lower("Outfit", "hook"),
-        "Journal TV": _lower("Archivo Black", "slab", accent="#FFFFFF", sub_color="#12131A", box_color="#C8102E",
-                             bold=False),
-        "Capsules": _lower("Poppins", "pills", accent="#FFFFFF", sub_color="#C2185B", box_color="#D81B60"),
-        "Prestige": _lower("Cinzel", "gold", box_color="#C98A1B", box_color2="#FFE08A", color="#1B1405",
-                           sub_color="#3A2C08"),
-        "Direct bleu": _lower("Teko", "boxes", accent="#FFFFFF", sub_color="#0B3A8C", box_color="#1257D6",
-                              box_color2="#19A7F0", size=9),
-        "Trait néon": _lower("Outfit", "side", accent="#2EF2C8", sub_color="#2EF2C8"),
-    },
+# Bandeaux d'interview : qui parle, et sa fonction.
+INTERVIEW = {
+    "Cible dorée": _lower("Montserrat", "target"),
+    "Ligne dorée": _lower("Montserrat", "cross"),
+    "Trait doré": _lower("Montserrat", "side"),
+    "Bande dorée": _lower("Montserrat", "band", sub_color="#150F26"),
+    "Souligné fin": _lower("Raleway", "under", spacing=4),
+    "Papier": _lower("Montserrat", "boxes", color="#12131A", sub_color="#12131A", box_color="#FFFFFF"),
+    "Carré violet": _lower("Poppins", "square", accent="#7A2BE2", color="#12131A", sub_color="#5A5A66",
+                           box_color="#FFFFFF"),
+    "Losange rouge": _lower("Oswald", "diamond", accent="#E0194B"),
+    "Équerre": _lower("Outfit", "hook"),
+    "Journal TV": _lower("Archivo Black", "slab", accent="#FFFFFF", sub_color="#12131A", box_color="#C8102E",
+                         bold=False),
+    "Capsules": _lower("Poppins", "pills", accent="#FFFFFF", sub_color="#C2185B", box_color="#D81B60"),
+    "Prestige": _lower("Cinzel", "gold", box_color="#C98A1B", box_color2="#FFE08A", color="#1B1405",
+                       sub_color="#3A2C08"),
+    "Direct bleu": _lower("Teko", "boxes", accent="#FFFFFF", sub_color="#0B3A8C", box_color="#1257D6",
+                          box_color2="#19A7F0", size=9),
+    "Trait néon": _lower("Outfit", "side", accent="#2EF2C8", sub_color="#2EF2C8"),
+}
+
+# Styles de texte : seulement les lettres, jamais ce qu'il y a derrière.
+TEXT = {
     "Simples": {
-        "Classique": _style(bold=True, color="#FBF7FF", box=True, box_opacity=84),
+        "Simple": _style(bold=True, color="#FBF7FF"),
         "Impact": _style("Anton", outline=8),
         "Titre net": _style("Bebas Neue", spacing=6, shadow=True),
         "Minimal": _style("Outfit", spacing=4),
@@ -87,8 +89,6 @@ GROUPS = {
         "Enseigne": _neon("Monoton", "#D9F6FF", "#2EC4F0"),
         "Bar de nuit": _neon("Mr Dafoe", "#FFE9E9", "#FF2B2B"),
         "Hologramme": _neon("Syncopate", "#A8FFF4", "#00D5FF", color2="#FF9DF5", color_angle=0),
-        "Futur": _box("Orbitron", "#2EC4F0", "bevel", "#0B1030", spacing=8, box_opacity=80, box_border=4,
-                      box_border_color="#2EC4F0"),
     },
     "Relief": {
         "Punch": _style("Bangers", color="#FFD43B", outline=9, shadow=True),
@@ -105,37 +105,49 @@ GROUPS = {
                                outline_color="#1D2A6B", depth=10, depth_color="#1D2A6B"),
         "Chewing-gum": _style("Chewy", color="#FFC2E2", color2="#FF4FA0", outline=7, outline_color="#7A1450"),
     },
-    "Étiquettes": {
-        "Surligné": _box("Montserrat", "#000000", "round", "#FFD43B", bold=True, box_radius=0),
-        "Bandeau": _box("Archivo Black", "#FFFFFF", "round", "#E3171B", box_radius=0),
-        "Pilule": _box("Poppins", "#FFFFFF", "pill", "#FF4D8D", box_color2="#8A4DFF", bold=True),
-        "Bulle": _box("Fredoka", "#150F26", "bubble", "#FFFFFF", bold=True),
-        "Nuage": _box("Sniglet", "#3D6BFF", "cloud", "#FFFFFF"),
-        "Sport": _box("Teko", "#FFFFFF", "slant", "#E3171B", box_color2="#7A0A12", bold=True, spacing=4),
-        "Hexagone": _box("Orbitron", "#FFFFFF", "hex", "#1746D1", box_color2="#12B5CB", bold=True),
-        "Direction": _box("Lexend", "#0B2A14", "arrow", "#37D67A", bold=True),
-        "Prix": _box("Lilita One", "#FFFFFF", "tag", "#E8590C"),
-        "Promo": _box("Bangers", "#FFFFFF", "burst", "#E3171B", outline=5, outline_color="#5A0508"),
-        "Ruban": _box("Playfair Display", "#FFFFFF", "ribbon", "#B3123F", bold=True),
-        "Bannière": _box("Cinzel", "#FFF3D1", "banner", "#7A1FA2", bold=True),
-        "Ticket": _box("Special Elite", "#3A2412", "ticket", "#F7DDA4"),
-        "Timbre": _box("Abril Fatface", "#B3123F", "stamp", "#FFF8EC"),
-        "Pellicule": _box("Bebas Neue", "#FFFFFF", "film", "#111111", spacing=8),
-        "Fenêtre": _box("Space Mono", "#1D2026", "window", "#EDEFF5", box_border_color="#FF5F57"),
-        "Post-it": _box("Patrick Hand", "#3A3000", "note", "#FFE45E"),
-        "Papier déchiré": _box("Homemade Apple", "#2B2B2B", "torn", "#FBF6EA"),
-        "Machine": _box("Special Elite", "#150F26", "round", "#F4EBDD", box_radius=0),
-        "Pinceau": _box("Permanent Marker", "#FFFFFF", "brush", "#E3171B"),
-        "Vagues": _box("Boogaloo", "#FFFFFF", "wave", "#1EA7FF", box_color2="#2BD9C0"),
-        "Marqueur": _box("Montserrat", "#FFFFFF", "marker", "#FF3D77", bold=True),
-        "Souligné": _box("Outfit", "#FFFFFF", "underline", "#FFD43B", box_color2="#FF3D77", bold=True),
-        "Générique": _box("Josefin Sans", "#FFFFFF", "lines", "#FFFFFF", spacing=14),
-        "Info": _box("Oswald", "#FFFFFF", "bar", "#12172B", box_opacity=88, box_border_color="#E3171B"),
-        "Décalé": _box("Space Grotesk", "#150F26", "offset", "#FFFFFF", bold=True, box_radius=0,
-                       box_border_color="#8A6CFF"),
-        "Cadre": _box("Raleway", "#FFFFFF", "frame", "#FFFFFF", box_radius=0, spacing=10),
-        "Crochets": _box("Syncopate", "#FFFFFF", "corners", "#4FE0C6"),
-        "Verre": _box("Urbanist", "#FFFFFF", "round", "#FFFFFF", box_opacity=24, box_radius=60, box_border=2, bold=True),
-    },
 }
-STYLES = {name: style for group in GROUPS.values() for name, style in group.items()}
+
+# Étiquettes prêtes : une forme et des lettres assorties.
+LABELS = {
+    "Classique": _style(bold=True, color="#FBF7FF", box=True, box_opacity=84),
+    "Surligné": _box("Montserrat", "#000000", "round", "#FFD43B", bold=True, box_radius=0),
+    "Bandeau": _box("Archivo Black", "#FFFFFF", "round", "#E3171B", box_radius=0),
+    "Pilule": _box("Poppins", "#FFFFFF", "pill", "#FF4D8D", box_color2="#8A4DFF", bold=True),
+    "Bulle": _box("Fredoka", "#150F26", "bubble", "#FFFFFF", bold=True),
+    "Nuage": _box("Sniglet", "#3D6BFF", "cloud", "#FFFFFF"),
+    "Sport": _box("Teko", "#FFFFFF", "slant", "#E3171B", box_color2="#7A0A12", bold=True, spacing=4),
+    "Hexagone": _box("Orbitron", "#FFFFFF", "hex", "#1746D1", box_color2="#12B5CB", bold=True),
+    "Direction": _box("Lexend", "#0B2A14", "arrow", "#37D67A", bold=True),
+    "Prix": _box("Lilita One", "#FFFFFF", "tag", "#E8590C"),
+    "Promo": _box("Bangers", "#FFFFFF", "burst", "#E3171B", outline=5, outline_color="#5A0508"),
+    "Ruban": _box("Playfair Display", "#FFFFFF", "ribbon", "#B3123F", bold=True),
+    "Bannière": _box("Cinzel", "#FFF3D1", "banner", "#7A1FA2", bold=True),
+    "Ticket": _box("Special Elite", "#3A2412", "ticket", "#F7DDA4"),
+    "Timbre": _box("Abril Fatface", "#B3123F", "stamp", "#FFF8EC"),
+    "Pellicule": _box("Bebas Neue", "#FFFFFF", "film", "#111111", spacing=8),
+    "Fenêtre": _box("Space Mono", "#1D2026", "window", "#EDEFF5", box_border_color="#FF5F57"),
+    "Post-it": _box("Patrick Hand", "#3A3000", "note", "#FFE45E"),
+    "Papier déchiré": _box("Homemade Apple", "#2B2B2B", "torn", "#FBF6EA"),
+    "Machine": _box("Special Elite", "#150F26", "round", "#F4EBDD", box_radius=0),
+    "Pinceau": _box("Permanent Marker", "#FFFFFF", "brush", "#E3171B"),
+    "Vagues": _box("Boogaloo", "#FFFFFF", "wave", "#1EA7FF", box_color2="#2BD9C0"),
+    "Marqueur": _box("Montserrat", "#FFFFFF", "marker", "#FF3D77", bold=True),
+    "Souligné": _box("Outfit", "#FFFFFF", "underline", "#FFD43B", box_color2="#FF3D77", bold=True),
+    "Générique": _box("Josefin Sans", "#FFFFFF", "lines", "#FFFFFF", spacing=14),
+    "Info": _box("Oswald", "#FFFFFF", "bar", "#12172B", box_opacity=88, box_border_color="#E3171B"),
+    "Décalé": _box("Space Grotesk", "#150F26", "offset", "#FFFFFF", bold=True, box_radius=0,
+                   box_border_color="#8A6CFF"),
+    "Cadre": _box("Raleway", "#FFFFFF", "frame", "#FFFFFF", box_radius=0, spacing=10),
+    "Crochets": _box("Syncopate", "#FFFFFF", "corners", "#4FE0C6"),
+    "Verre": _box("Urbanist", "#FFFFFF", "round", "#FFFFFF", box_opacity=24, box_radius=60, box_border=2, bold=True),
+    "Futur": _box("Orbitron", "#2EC4F0", "bevel", "#0B1030", spacing=8, box_opacity=80, box_border=4,
+                  box_border_color="#2EC4F0"),
+}
+
+
+def _letters(style):
+    return {k: v for k, v in style.items() if not k.startswith(("box", "sub_"))}
+
+
+TEXT = {group: {name: _letters(style) for name, style in looks.items()} for group, looks in TEXT.items()}
+STYLES = {name: style for looks in TEXT.values() for name, style in looks.items()}

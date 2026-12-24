@@ -22,7 +22,7 @@ nettoyer ton micro sans abîmer le reste.
 - **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
 - **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
 - **Améliorer ta voix** en un clic : moins de bruit de fond, plus de clarté, un volume régulier.
-- **Habiller** : titres animés (24 animations), 88 styles prêts (dont des « lower thirds »), 40 formes d’étiquettes, dégradés, 110 polices libres (et les tiennes),
+- **Habiller** : titres animés (24 animations), 44 styles de texte, 31 étiquettes prêtes, 14 bandeaux d’interview, dégradés, 110 polices libres (et les tiennes),
   contours, étiquettes, cartons, photos.
 - **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
 - **Travailler le son** : musique, volume et fondus tirés à la souris, micro et son du PC réglés à part.

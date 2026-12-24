@@ -407,9 +407,9 @@ def test_side_menu_changes_the_card(editor):
     for b in page.rail.buttons:
         b.click()
         cards.append(page.stack.currentIndex())
-    assert cards == list(range(7)) and page.time.isVisible()
-    page.rail.buttons[1].click()
-    page.styles.choices["Bandeau"].click()
+    assert cards == list(range(8)) and page.time.isVisible()
+    page.rail.buttons[4].click()
+    page.labels.choices["Bandeau"].click()
     text = editor.project.texts[0]
     assert (text.font, text.box_color) == ("Archivo Black", "#E3171B")
     assert page.fields["box_radius"][0].slider.value() == 0
@@ -638,20 +638,37 @@ def test_wheel_gradient_shapes_and_style_families(editor):
     page.fields["box_shape"][0].choices["ribbon"].click()
     assert text.box_shape == "ribbon" and text.box
     page.family.setCurrentIndex(page.family.findData("Néon"))
-    assert not page.styles.choices["Classique"].isVisibleTo(page.styles)
+    assert not page.styles.choices["Simple"].isVisibleTo(page.styles)
     page.styles.choices["Néon rose"].click()
-    assert text.glow == styles.STYLES["Néon rose"]["glow"] and not text.box
+    assert text.glow == styles.STYLES["Néon rose"]["glow"] and text.box_shape == "ribbon" and text.box
 
 
 def test_lower_third_adds_the_second_line(editor):
     editor.player.seek(1.0)
     editor.add_text()
     page, text = editor.pages["text"], editor.project.texts[0]
-    page.styles.choices["Cible dorée"].click()
+    page.interview.choices["Cible dorée"].click()
     assert text.text == "Ton texte\nTa fonction" == page.edit.toPlainText()
     assert (text.box_shape, text.align, text.position) == ("target", "left", "bottom")
     page.side.group.button(2).click()
     assert text.align == "right"
+    page.styles.choices["Néon rose"].click()  # un style de texte ne touche pas au bandeau
+    assert text.font == "Pacifico" and text.box and text.box_shape == "target" and text.sub_size == 50
+
+
+def test_styles_labels_and_interview_are_separate(editor):
+    from screenric import labels, styles
+    editor.player.seek(1.0)
+    editor.add_text()
+    page, text = editor.pages["text"], editor.project.texts[0]
+    names = [set(page.styles.choices), set(page.labels.choices), set(page.interview.choices)]
+    assert not (names[0] & names[1] or names[0] & names[2] or names[1] & names[2])
+    assert not any(k.startswith("box") for look in styles.STYLES.values() for k in look)
+    assert not set(page.fields["box_shape"][0].choices) & set(labels.LOWER)
+    page.styles.choices["Impact"].click()
+    assert not text.box  # le fond d'origine s'efface, seules les lettres restent
+    page.labels.choices["Ruban"].click()
+    assert text.box and text.box_shape == "ribbon"
 
 
 def test_right_click_on_a_video_offers_open_and_delete():

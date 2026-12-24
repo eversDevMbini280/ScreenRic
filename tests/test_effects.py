@@ -123,7 +123,7 @@ def test_bundled_fonts_load():
 
 
 def test_styles_use_bundled_fonts_and_known_fields():
-    for name, style in styles.STYLES.items():
+    for name, style in (*styles.STYLES.items(), *styles.LABELS.items(), *styles.INTERVIEW.items()):
         text = Text("Style", 0.0)
         assert not style["font"] or style["font"] in fonts.families(), name
         assert all(hasattr(text, field) for field in style)
@@ -250,12 +250,12 @@ def test_second_line_is_smaller_coloured_and_can_sit_left():
     assert tall[0] == pytest.approx(tall[1] / 2, abs=4)
 
 
-@pytest.mark.parametrize("name", styles.GROUPS[styles.LOWER])
+@pytest.mark.parametrize("name", styles.INTERVIEW)
 def test_lower_thirds_stay_in_the_picture(name):
     image = QImage(640, 360, QImage.Format_RGB32)
     image.fill(QColor("#336633"))
     p = QPainter(image)
-    titles.draw(p, QRectF(0, 0, 640, 360), Text("Jeanne Dupont\nProgrammeuse", 0.0, 2.0, **styles.STYLES[name]))
+    titles.draw(p, QRectF(0, 0, 640, 360), Text("Jeanne Dupont\nProgrammeuse", 0.0, 2.0, **styles.INTERVIEW[name]))
     p.end()
     changed = np.argwhere(np.abs(pixels(image) - np.array([0x33, 0x66, 0x33])).max(axis=2) > 20)
     top, left = changed.min(axis=0)

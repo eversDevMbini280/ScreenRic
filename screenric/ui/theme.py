@@ -139,6 +139,8 @@ SHAPES = {
     "font": '<path d="M4 19L10 5l6 14M6.2 14h7.6M20 19v-7M20 12a3 3 0 100 6"/>',
     "drop": '<path d="M12 4c4 5 6 7.5 6 10a6 6 0 01-12 0c0-2.5 2-5 6-10z"/>',
     "tag": '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M8 12h8"/>',
+    "badge": '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="2"/>'
+             '<path d="M5.5 16c.5-2 5.5-2 6 0M14.5 10h3.5M14.5 14h3.5"/>',
     "enter": '<path d="M4 12h11M11 8l4 4-4 4M20 5v14"/>',
     "leave": '<path d="M9 12h11M16 8l4 4-4 4M4 5v14"/>',
     "fade": '<path d="M3 18L10 7h4l7 11z"/>',
