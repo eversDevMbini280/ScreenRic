@@ -31,7 +31,7 @@ jobs:
           ! grep -q Traceback /tmp/start.log
       - name: Test the installed copy
         run: |
-          apt-get install -y python3-pytest
+          apt-get install -y python3-pytest python3-pyside6.qttest
           mkdir /tmp/check && cp -r tests /tmp/check/ && cd /tmp/check
           PYTHONPATH=/usr/lib/screenric QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short
       - uses: actions/upload-artifact@v4
