@@ -68,7 +68,7 @@ class Backdrop(QWidget):
         QPainter(self).drawPixmap(e.rect(), self.layers()[0], e.rect())
 
 
-def frost(p, area, shape, widget, tint=138):
+def frost(p, area, shape, widget, tint=178):
     """Peint dans `shape` le fond flouté de la page qui contient `widget`."""
     page = widget
     while page and not hasattr(page, "layers"):
@@ -110,13 +110,20 @@ class Glass(QFrame):
         p.drawPath(shape)
 
 
+class MenuRow(QStyledItemDelegate):
+    """Qt ignore la hauteur donnée par la feuille de style : les lignes se chevaucheraient."""
+
+    def sizeHint(self, option, index):
+        return QSize(super().sizeHint(option, index).width(), 40)
+
+
 class Select(QComboBox):
     """Liste déroulante dont le menu s'ouvre sous le champ, arrondi comme le reste."""
 
     def __init__(self, name):
         super().__init__(accessibleName=name)
         self.setCursor(Qt.PointingHandCursor)
-        self.setItemDelegate(QStyledItemDelegate(self))  # celui de Qt ignore la hauteur des lignes
+        self.setItemDelegate(MenuRow(self))
         view = self.view()
         view.setObjectName("menu")
         view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

@@ -49,7 +49,7 @@ class Card(QStyledItemDelegate):
                       2 if selected else 1))
         body = QPainterPath()
         body.addRoundedRect(r, 18, 18)
-        frost(p, option.rect, body, self.parent().viewport(), 110 if hover or selected else 150)
+        frost(p, option.rect, body, self.parent().viewport(), 160 if hover or selected else 185)
         p.drawPath(body)
         image = QRectF(r.left() + 8, r.top() + 8, r.width() - 16, (r.width() - 16) * 9 / 16)
         clip = QPainterPath()

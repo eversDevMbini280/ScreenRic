@@ -10,7 +10,7 @@ BG = "#150F26"
 # Voiles blancs posés sur le verre (#AARRGGBB).
 SURFACE, RAISED, LINE = "#17FFFFFF", "#26FFFFFF", "#42FFFFFF"
 SOLID = "#2B1D4A"  # menus et fenêtres flottantes, qui n'ont pas de fond à flouter
-TEXT, MUTED, DIM = "#FBF7FF", "#CFC4E3", "#9486B3"
+TEXT, MUTED, DIM = "#FBF7FF", "#DDD3EE", "#9486B3"
 REC, HOT = "#FF5B3E", "#F0338F"
 # Une couleur par piste, reprise partout où cette piste apparaît.
 MIC, SYSTEM, MUSIC, TITLE, VIDEO = "#FFC24B", "#4FE0C6", "#6FB1FF", "#FF9BE3", "#8A6CFF"
