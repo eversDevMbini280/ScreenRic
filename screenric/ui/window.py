@@ -36,18 +36,17 @@ class WindowButton(QAbstractButton):
         if not near:
             return
         p.setPen(QPen(QColor("white"), 1.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
         if self.kind == "minimize":
             p.drawLine(QPointF(-3, 0), QPointF(3, 0))
         elif self.kind == "close":
             p.drawLine(QPointF(-2.2, -2.2), QPointF(2.2, 2.2))
             p.drawLine(QPointF(2.2, -2.2), QPointF(-2.2, 2.2))
-        else:  # deux triangles : vers les coins pour agrandir, vers le centre pour rétablir
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("white"))
-            tip, base = (0.5, 3.6) if self.window().isMaximized() else (3.2, -1.0)
-            for k in (-1, 1):
-                p.drawPolygon([QPointF(k * tip, -k * tip), QPointF(k * base, -k * tip),
-                               QPointF(k * tip, -k * base)])
+        elif self.window().isMaximized():  # carrés superposés : revenir à la taille d'avant
+            p.drawRoundedRect(QRectF(-3.1, -1.3, 4.4, 4.4), 0.8, 0.8)
+            p.drawPolyline([QPointF(-1.1, -3.1), QPointF(3.1, -3.1), QPointF(3.1, 1.1)])
+        else:
+            p.drawRoundedRect(QRectF(-2.6, -2.6, 5.2, 5.2), 1, 1)
 
 
 class WindowButtons(QWidget):
