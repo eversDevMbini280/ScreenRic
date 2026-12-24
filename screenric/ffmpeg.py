@@ -1,10 +1,14 @@
-"""Accès au FFmpeg embarqué (paquet imageio-ffmpeg)."""
+"""Accès à FFmpeg : celui du paquet imageio-ffmpeg, sinon celui du système (paquet Ubuntu)."""
 import re
+import shutil
 import subprocess
 import sys
 from functools import lru_cache
 
-import imageio_ffmpeg
+try:
+    import imageio_ffmpeg
+except ImportError:
+    imageio_ffmpeg = None
 
 # Évite l'apparition d'une console sous Windows.
 FLAGS = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
@@ -16,7 +20,11 @@ class FFmpegError(RuntimeError):
 
 @lru_cache
 def exe():
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    if imageio_ffmpeg:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    if found := shutil.which("ffmpeg"):
+        return found
+    raise FFmpegError("FFmpeg est introuvable : installe le paquet « ffmpeg ».")
 
 
 def command(*args):

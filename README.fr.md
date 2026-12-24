@@ -35,7 +35,15 @@ nettoyer ton micro sans abîmer le reste.
 
 ### Linux
 
-Testé sur Ubuntu 26.04 (GNOME, Wayland).
+Testé sur Ubuntu 26.04 (GNOME, Wayland). Télécharge
+[ScreenRic-Ubuntu.deb](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Ubuntu.deb)
+et ouvre-le avec le Centre d'applications, ou lance dans le dossier où il se trouve :
+
+```bash
+sudo apt install ./ScreenRic-Ubuntu.deb
+```
+
+Depuis le code :
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git

@@ -81,7 +81,16 @@ The interface is in French for now. Translating it is a great first contribution
 
 ## Install
 
-**Linux**
+**Ubuntu 26.04**
+
+Download [ScreenRic-Ubuntu.deb](https://github.com/eversDevMbini280/ScreenRic/releases/latest/download/ScreenRic-Ubuntu.deb)
+and open it with the App Center, or run this in the folder where you saved it:
+
+```bash
+sudo apt install ./ScreenRic-Ubuntu.deb
+```
+
+**Linux, from the source**
 
 ```bash
 git clone https://github.com/eversDevMbini280/ScreenRic.git

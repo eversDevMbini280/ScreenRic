@@ -1,0 +1,47 @@
+name: Ubuntu package
+# Builds the .deb, installs it on a clean Ubuntu 26.04 and runs every test on the installed copy.
+# A tag "v..." also publishes it as a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y python3-pyside6.qtgui python3-pyside6.qtsvg python3-pyside6.qtwidgets
+      - run: packaging/build-deb.sh
+      - name: Install it like a user would
+        run: apt-get install -y ./dist/ScreenRic-Ubuntu.deb
+      - name: Start the installed app
+        run: |
+          apt-get install -y xvfb
+          cd /
+          code=0
+          timeout 15 xvfb-run -a screenric > /tmp/start.log 2>&1 || code=$?
+          cat /tmp/start.log
+          test "$code" = 124
+          ! grep -q Traceback /tmp/start.log
+      - name: Test the installed copy
+        run: |
+          apt-get install -y python3-pytest
+          mkdir /tmp/check && cp -r tests /tmp/check/ && cd /tmp/check
+          PYTHONPATH=/usr/lib/screenric QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenRic-Ubuntu
+          path: dist/ScreenRic-Ubuntu.deb
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          apt-get install -y gh git
+          gh release create "$GITHUB_REF_NAME" dist/ScreenRic-Ubuntu.deb --repo "$GITHUB_REPOSITORY" --title "ScreenRic ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
