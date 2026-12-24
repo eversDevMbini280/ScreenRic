@@ -49,6 +49,12 @@ jobs:
       - run: pip install . pyinstaller pillow
       - run: python packaging/icon.py
       - run: pyinstaller --noconfirm packaging/screenric.spec
+      - name: Sign the app
+        shell: pwsh
+        run: packaging\sign-windows.ps1 dist\ScreenRic\ScreenRic.exe
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
       - run: choco install innosetup --no-progress -y
       - name: Build the installer
         shell: pwsh
@@ -56,6 +62,12 @@ jobs:
           $version = python -c "import screenric; print(screenric.__version__)"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\windows.iss
           if ($LASTEXITCODE) { exit 1 }
+      - name: Sign the installer
+        shell: pwsh
+        run: packaging\sign-windows.ps1 dist\ScreenRic-Windows.exe
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
       - name: Install it, then record, edit and export with the installed app
         shell: pwsh
         run: |
@@ -90,9 +102,13 @@ jobs:
       - run: pip install . pyinstaller pillow
       - run: python packaging/icon.py
       - run: pyinstaller --noconfirm packaging/screenric.spec
+      - name: Sign the app
+        run: packaging/sign-mac.sh dist/ScreenRic.app
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
       - name: Build the disk image
         run: |
-          codesign --verify --deep dist/ScreenRic.app
           mkdir dmg && cp -R dist/ScreenRic.app dmg/ && ln -s /Applications dmg/Applications
           for i in 1 2 3; do hdiutil create -volname ScreenRic -srcfolder dmg -ov -format UDZO "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" && break; sleep 5; done
       - name: Open the disk image, then record, edit and export with the app

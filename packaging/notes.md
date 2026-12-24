@@ -7,7 +7,8 @@ Light screen recorder with a built-in video editor.
 | Mac with an Apple chip, M1 or newer (test version) | `ScreenRic-Mac-Apple.dmg` |
 | Mac with an Intel chip (test version) | `ScreenRic-Mac-Intel.dmg` |
 
-The Windows and macOS versions are not signed yet, so the system warns you the first time:
+The Windows and macOS versions are signed by MUPUNU InformatiX with our own certificate (`packaging/certificate.pem`), which Microsoft and Apple
+do not know. The system therefore still warns you the first time:
 
 - **Windows:** click "More info", then "Run anyway".
 - **macOS:** try to open ScreenRic once, then go to System Settings, Privacy & Security, and click "Open Anyway". macOS also asks

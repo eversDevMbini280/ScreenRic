@@ -4,6 +4,7 @@ AppId={{6B0D4C52-7F0E-4B0A-9C55-5C1E2A7D9F31}
 AppName=ScreenRic
 AppVersion={#Version}
 AppPublisher=MUPUNU InformatiX
+VersionInfoVersion={#Version}
 AppPublisherURL=https://github.com/eversDevMbini280/ScreenRic
 DefaultDirName={autopf}\ScreenRic
 DisableProgramGroupPage=yes
