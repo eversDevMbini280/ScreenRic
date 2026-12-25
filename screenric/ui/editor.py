@@ -16,7 +16,7 @@ from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
 from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
-from .panels import CalmSlider, CutPage, SoundPage, TextPage, label
+from .panels import CalmSlider, CutPage, SoundPage, TextPage, VoicePage, label
 from .preview import Player, Preview
 from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
@@ -54,6 +54,7 @@ class TimelineArea(QScrollArea):
 class Editor(Backdrop):
     closed = Signal()
     PANEL, PANEL_WIDE = 280, TextPage.WIDTH
+    PREPARING = "Préparation du son…"
     calm = True  # un fond discret, pour ne pas fausser les couleurs de la vidéo
 
     def __init__(self, project):
@@ -156,6 +157,7 @@ class Editor(Backdrop):
                 ("Texte", "text", "Ajouter un texte sur l'image", self.add_text),
                 ("Carton", "card", "Insérer un écran de texte entre deux passages", self.add_card),
                 ("Son", "music", "Ajouter une musique ou un son", self.add_music),
+                ("Voix", "mic", "Faire lire un texte par ta voix clonée", self.open_voice),
                 ("Vidéo", "video", "Ajouter des vidéos ou des photos à la fin", self.add_video)):
             bar.addWidget(button(text, icon, "flat", tip, action))
         bar.addStretch()
@@ -237,7 +239,8 @@ class Editor(Backdrop):
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.stack.addWidget(area)
 
-        self.pages = {"text": TextPage(self), "sound": SoundPage(self), "cut": CutPage(self)}
+        self.pages = {"text": TextPage(self), "sound": SoundPage(self), "cut": CutPage(self),
+                      "voice": VoicePage(self)}
         for page in self.pages.values():
             self.stack.addWidget(page)
         self.text_edit = self.pages["text"].edit
@@ -287,6 +290,7 @@ class Editor(Backdrop):
             images[0].scaled(384, 216, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).save(
                 str(self.project.folder / "cover.jpg"))
         self.voice_timer.stop()
+        self.pages["voice"].shutdown()
         self.player.close()
         self.save()
         if shutil.disk_usage(self.project.folder).free < 10e9:
@@ -334,11 +338,21 @@ class Editor(Backdrop):
             if getattr(item, "kind", "") == "card" and what[0] == "clip":
                 name = "text"
             self.pages[name].load(item)
+        elif self.voice_open:  # déplacer la tête de lecture ne ferme pas la page de la voix
+            name = "voice"
+        self.voice_open = name == "voice"
         self.stack.setCurrentWidget(self.pages[name] if name else self.stack.widget(0))
         self._resize_panel(self.pages[name].WIDTH if name else self.PANEL)
         self.preview.update()
 
     last_edit = None
+    voice_open = False
+
+    def open_voice(self, on=True):
+        self.voice_open = on
+        self.timeline.select(None)
+        if on:
+            self.pages["voice"].refresh()
 
     def new_step(self):
         """La prochaine retouche aura sa propre étape d'annulation."""
@@ -415,7 +429,7 @@ class Editor(Backdrop):
             self.prepare_again = True
             return
         self.preparing = True
-        self.say("Préparation du son…")
+        self.say(self.PREPARING)
         copy = self._copy()
 
         def done(tracks):
@@ -424,7 +438,8 @@ class Editor(Backdrop):
                 return
             self.player.tracks = tracks
             self.timeline.set_tracks(tracks)
-            self.say("")
+            if self.status.text() == self.PREPARING:  # un autre message, lui, reste lisible
+                self.say("")
             if self.prepare_again:
                 self.prepare_again = False
                 self.prepare()
@@ -539,7 +554,7 @@ class Editor(Backdrop):
         if m.beats:
             then(m, i)
             return
-        track = self.player.tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
+        track = self.player.tracks.get(m.key)
         if track is None:
             self.say("Le son se prépare encore, réessaie dans un instant.", 4)
             return
@@ -707,6 +722,19 @@ class Editor(Backdrop):
         if path:
             self._import(lambda: self.project.add_music(path, min(
                 self.player.position, max(0.0, self.project.duration - 1))))
+
+    def add_voice(self, path):
+        """Pose une voix clonée à la tête de lecture. Renvoie False si le son est illisible."""
+        count = len(self.project.music)
+        self._import(lambda: self.project.add_music(path, min(
+            self.player.position, max(0.0, self.project.duration - 1)), "mic"))
+        if len(self.project.music) == count:
+            return False
+        self.timeline.select(("music", count))
+        m = self.project.music[count]
+        if m.length - m.duration > 0.3:
+            self.say("La voix est plus longue que la fin de la vidéo : tu n'en entendras que le début.", 10)
+        return True
 
     def add_video(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "Ajouter des vidéos ou des photos",

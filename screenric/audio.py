@@ -114,11 +114,11 @@ def _prepare(project):
                 used.add(target.name)
             tracks[(i, name)] = track
     for m in project.music:
-        if m.track != "music":
+        if m.source >= 0:
             continue  # son séparé : déjà décodé avec sa vidéo
         target = cache / f"m_{_key(m.path)}.raw"
         _decode(project.path(m.path), 0, 2, target, m.length)
-        tracks[("music", m.path)] = _open(target, 2)
+        tracks[m.key] = _open(target, 2)
     # Les anciens essais de réglage de voix prendraient vite beaucoup de place.
     for old in cache.glob("s_*_voice_*.raw"):
         if old.name not in used:
@@ -182,7 +182,7 @@ def render(project, tracks, start, count):
                      mix[name] * (volume / 100) ** 2, fade_in, fade_out)
     end = round(project.duration * RATE)
     for m in project.music:
-        track = tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
+        track = tracks.get(m.key)
         a = round(m.start * RATE)
         n = min(round(m.duration * RATE), end - a)
         if track is None or n <= 0 or a >= start + count or a + n <= start:

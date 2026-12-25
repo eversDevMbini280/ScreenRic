@@ -27,6 +27,8 @@ nettoyer ton micro sans abîmer le reste.
 - **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
 - **Travailler le son** : musique, volume et fondus tirés à la souris, micro et son du PC réglés à part.
 - **Suivre le rythme** : les temps de la musique sont trouvés tout seuls, et les coupes se calent dessus.
+- **Faire lire un texte par ta voix clonée**, avec [VoiceStudio](https://github.com/debpalash/VoiceStudio), un logiciel gratuit à installer à part (environ 10 Go,
+  pas sur Mac Intel). Son modèle de voix par défaut interdit l'usage commercial.
 - **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
 
 ![Accueil de ScreenRic](docs/home.png)

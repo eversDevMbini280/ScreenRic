@@ -1,18 +1,24 @@
-"""Panneaux d'options du montage : texte, son d'un bloc, transition."""
+"""Panneaux d'options du montage : texte, son d'un bloc, transition, voix clonée."""
 import math
+import tempfile
+from contextlib import suppress
+from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
-                           QPixmap, QRadialGradient)
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPixmap, QRadialGradient)
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
-                               QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
+                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import fonts, labels, styles, titles, transitions
+from .. import fonts, labels, styles, titles, transitions, voice
+from ..capture.sample import Microphone
 from ..project import Text
 from . import theme
 from .glass import Select, tell
+from .tasks import Task, run
 
 COLORS = ("#FFFFFF", "#000000", "#E3171B", "#FF8A3D", "#FFD43B", "#37D67A", "#2EC4F0", "#3D6BFF",
           "#8A6CFF", "#FF5FA8")
@@ -527,11 +533,14 @@ class Page(QWidget):
         back = QPushButton(icon=theme.icon("back"), toolTip="Réglages du son",
                            accessibleName="Revenir aux réglages du son")
         back.setProperty("role", "flat")
-        back.clicked.connect(lambda: editor.timeline.select(None))
+        back.clicked.connect(self.leave)
         self.title = label("", "heading")
         head.addWidget(back)
         head.addWidget(self.title, 1)
         self.column.addLayout(head)
+
+    def leave(self):
+        self.editor.timeline.select(None)
 
     def open(self, i):
         self.stack.setCurrentIndex(i)
@@ -948,7 +957,9 @@ class SoundPage(Page):
         clip, tied = kind == "clip", kind in ("mic", "system")
         silent = clip and item.detached
         self.title.setText("Morceau de vidéo" if clip else
-                           {"mic": "Micro", "system": "Son du PC"}[kind] if tied else self.NAMES[item.track])
+                           {"mic": "Micro", "system": "Son du PC"}[kind] if tied else
+                           "Voix clonée" if kind == "music" and item.track == "mic" and item.source < 0 else
+                           self.NAMES[item.track])
         for w in self.levels:
             w.setVisible(not silent)
         beats = getattr(item, "beats", [])
@@ -1013,3 +1024,325 @@ class CutPage(Page):
         cut = self.editor.project.clip_start(i)
         if self.editor.project.clips[i].transition:
             self.editor.show_moment(max(0.0, cut - 0.4), 0.9 + self.editor.project.transition_at(i), cut)
+
+
+SOUND_FILES = ("Sons et vidéos (*.wav *.mp3 *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.mkv *.webm *.mov);;"
+               "Tous les fichiers (*)")
+
+
+class VoicePage(Page):
+    """Voix clonée : VoiceStudio, installé à part, lit un texte avec la voix de l'utilisateur."""
+    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic")), 460
+    READ, CREATE = 0, 1
+
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.studio = voice.VoiceStudio()
+        self.job = None  # création ou lecture en cours ; une seule à la fois
+        self.cancelled = self.closed = False
+        self.sound, self.kept = None, False  # dernier son généré, et s'il a été ajouté à la vidéo
+        self.sample = self.recorder = None
+        self.folder = tempfile.TemporaryDirectory(prefix="screenric-", ignore_cleanup_errors=True)
+        self.title.setText("Voix clonée")
+
+        self.trouble = QWidget(visible=False)
+        box = QVBoxLayout(self.trouble)
+        box.setContentsMargins(2, 6, 10, 6)
+        self.trouble_text = QLabel(wordWrap=True)
+        box.addWidget(self.trouble_text)
+        self.heavy = label("C'est un logiciel gratuit à installer à part. Il est lourd : environ 10 Go.",
+                           "muted")
+        box.addWidget(self.heavy)
+        self.download = QPushButton("Télécharger VoiceStudio")
+        self.download.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(voice.DOWNLOAD)))
+        box.addWidget(self.download)
+        self.retry = QPushButton("Réessayer")
+        self.retry.clicked.connect(self.refresh)
+        box.addWidget(self.retry)
+        box.addStretch()
+        self.column.addWidget(self.trouble, 1)
+        self.column.addWidget(self.stack, 1)
+
+        box = self.card()
+        self.voices = Select("Voix")
+        box.addWidget(self.voices)
+        self.text = QPlainTextEdit(placeholderText="Écris ici ce que ta voix doit dire.",
+                                   accessibleName="Texte à lire", tabChangesFocus=True)
+        self.text.setFixedHeight(84)  # les boutons restent visibles sans défiler
+        box.addWidget(self.text)
+        self.speak = QPushButton("Lire avec ma voix")
+        self.speak.setProperty("role", "primary")
+        self.speak.clicked.connect(self._speak)
+        box.addWidget(self.speak)
+        self.progress = QProgressBar(textVisible=False, visible=False)
+        box.addWidget(self.progress)
+        row = QHBoxLayout()
+        self.listen = QPushButton(theme.icon("play"), "Écouter")
+        self.listen.clicked.connect(self._listen)
+        self.add = QPushButton(theme.icon("plus"), "Ajouter")
+        self.add.setToolTip("Ajouter à la tête de lecture")
+        self.add.clicked.connect(self._add)
+        row.addWidget(self.listen)
+        row.addWidget(self.add)
+        box.addLayout(row)
+        self.note = label("", "muted")
+        box.addWidget(self.note)
+        box.addWidget(label("Le modèle de voix fourni avec VoiceStudio interdit l'usage commercial.", "muted"))
+        box.addStretch()
+
+        box = self.card()
+        self.name = QLineEdit("Ma voix", accessibleName="Nom de la voix", maxLength=60)
+        box.addWidget(self.name)
+        box.addWidget(label("Lis cette phrase au micro, ou choisis un fichier de 3 à 20 secondes "
+                            "et écris ce qu'on y entend.", "muted"))
+        self.said = QPlainTextEdit(voice.SENTENCE, accessibleName="Phrase de l'échantillon", tabChangesFocus=True)
+        self.said.setFixedHeight(68)
+        box.addWidget(self.said)
+        row = QHBoxLayout()
+        self.record = QPushButton(theme.icon("record", theme.REC), "Enregistrer")
+        self.record.clicked.connect(self._record)
+        self.choose = QPushButton(theme.icon("folder"), "Fichier")
+        self.choose.setToolTip("Choisir un fichier son")
+        self.choose.clicked.connect(self._choose)
+        row.addWidget(self.record)
+        row.addWidget(self.choose)
+        box.addLayout(row)
+        self.sample_note = label("Pas encore d'échantillon.", "muted")
+        box.addWidget(self.sample_note)
+        self.consent = QCheckBox("C'est ma voix, ou la personne a dit oui")
+        box.addWidget(self.consent)
+        self.create = QPushButton("Créer la voix")
+        self.create.setProperty("role", "primary")
+        self.create.clicked.connect(self._create)
+        box.addWidget(self.create)
+        box.addStretch()
+
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(QAudioOutput(self))
+        self.player.playbackStateChanged.connect(self._heard)
+        self.clock = QTimer(self, interval=200)
+        self.clock.timeout.connect(self._tick)
+        self.text.textChanged.connect(self._update)
+        self.said.textChanged.connect(self._update)
+        self.name.textChanged.connect(self._update)
+        self.consent.toggled.connect(self._update)
+        self._update()
+
+    # ---- état ----------------------------------------------------------
+    def leave(self):
+        self.editor.open_voice(False)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        if e.spontaneous():  # fenêtre réduite : la page reste ouverte
+            return
+        self.player.stop()
+        if self.recorder:
+            self._record()
+
+    def shutdown(self):
+        """Le montage se ferme : on arrête tout, et le son jamais ajouté ne reste pas sur le disque."""
+        self.closed = self.cancelled = True
+        if self.recorder:
+            self._record()
+        self._forget()
+        self.folder.cleanup()
+
+    def _forget(self):
+        self.player.stop()
+        self.player.setSource(QUrl())
+        if self.sound and not self.kept:
+            with suppress(OSError):
+                self.sound.unlink(missing_ok=True)
+        self.sound = None
+
+    def _update(self, *_):
+        """Chaque bouton n'est actif que lorsqu'il sert."""
+        busy, reading = bool(self.job), self.job == "speak"
+        self.speak.setText("Annuler" if reading else "Lire avec ma voix")
+        self.speak.setEnabled(reading or not busy and self.voices.count() > 0
+                              and bool(self.text.toPlainText().strip()))
+        self.create.setText("Annuler" if self.job == "create" else "Créer la voix")
+        self.create.setEnabled(self.job == "create" or not busy and bool(
+            self.sample and not self.recorder and self.consent.isChecked()
+            and self.name.text().strip() and self.said.toPlainText().strip()))
+        for w in (self.listen, self.add):
+            w.setEnabled(bool(self.sound) and not reading)
+        self.record.setEnabled(not busy)
+        self.choose.setEnabled(not busy and not self.recorder)
+        self.voices.setEnabled(not busy and self.voices.count() > 0)
+
+    def refresh(self, chosen=None):
+        """Cherche VoiceStudio et ses voix, sans bloquer la fenêtre."""
+        if self.job:  # VoiceStudio travaille déjà pour nous
+            return
+        chosen = chosen or self.voices.currentData()
+        self.retry.setEnabled(False)
+
+        def look(_task):
+            self.studio.check()
+            return self.studio.voices()
+
+        def done(voices):
+            if self.closed:
+                return
+            self._show_trouble(None)
+            self.voices.clear()
+            for key, name in voices:
+                self.voices.addItem(name, key)
+            self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)) if voices else -1)
+            if not voices:
+                self.note.setText("Commence par « Créer ma voix ».")
+            self._update()
+        run(look, done, lambda e: self.closed or self._show_trouble(e))
+
+    def _show_trouble(self, error):
+        self.retry.setEnabled(True)
+        self.trouble.setVisible(bool(error))
+        self.stack.setVisible(not error)
+        self.rail.setEnabled(not error)
+        if error:
+            absent = isinstance(error, voice.Absent)
+            self.trouble_text.setText(str(error))
+            self.heavy.setVisible(absent)
+            self.download.setVisible(absent)
+
+    def _start(self, job, work, done, note):
+        """Lance un travail annulable. `note` : l'étiquette où dire comment il finit."""
+        self.job, self.cancelled = job, False
+        self._update()
+        task = Task(work)
+
+        def finish(result):
+            self.job = None
+            if not self.closed:
+                done(result)
+                self._update()
+
+        def failed(error):
+            self.job = None
+            if self.closed:
+                return
+            self.progress.hide()
+            note.setText("Annulé." if isinstance(error, voice.Cancelled) else str(error))
+            if isinstance(error, voice.Absent):
+                self._show_trouble(error)
+            self._update()
+        task.progress.connect(self._advance)
+        task.done.connect(finish)
+        task.failed.connect(failed)
+        task.start()
+
+    def _advance(self, fraction):
+        if fraction < 1:  # un texte court se lit d'un bloc : la barre reste alors en mouvement
+            self.progress.setRange(0, 1000)
+            self.progress.setValue(round(fraction * 1000))
+
+    # ---- lire un texte -------------------------------------------------
+    def _speak(self):
+        if self.job:
+            self.cancelled = True
+            return
+        self._forget()
+        key, text, target = self.voices.currentData(), self.text.toPlainText().strip(), self.editor.project.voice_file()
+        self.kept = False
+        self.progress.setRange(0, 0)
+        self.progress.show()
+        self.note.setText("Ta voix lit le texte. Sans carte graphique, cela peut prendre plusieurs minutes. "
+                          "Tu peux continuer ton montage.")
+
+        def work(task):
+            complete = self.studio.speak(key, text, target, task.report, lambda: self.cancelled)
+            if self.closed:  # le projet s'est fermé pendant les dernières secondes
+                target.unlink(missing_ok=True)
+            return complete
+
+        def done(complete):
+            self.sound = target
+            self.progress.hide()
+            self.note.setText("C'est prêt. Écoute, puis ajoute à la tête de lecture." if complete else
+                              "Attention : une phrase a été sautée. Écoute bien, ou recommence.")
+        self._start("speak", work, done, self.note)
+
+    def _listen(self):
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.stop()
+            return
+        self.editor.player.pause()
+        self.player.setSource(QUrl.fromLocalFile(str(self.sound)))
+        self.player.play()
+
+    def _heard(self, state):
+        playing = state == QMediaPlayer.PlayingState
+        self.listen.setIcon(theme.icon("stop" if playing else "play"))
+        self.listen.setText("Arrêter" if playing else "Écouter")
+
+    def _add(self):
+        self.player.stop()
+        if self.editor.add_voice(self.sound):
+            self.kept = True
+
+    # ---- créer une voix ------------------------------------------------
+    def _new_sample(self, path):
+        self.sample = path
+        self.consent.setChecked(False)  # l'accord vaut pour un échantillon, pas pour tous
+        self._update()
+
+    def _choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choisir un échantillon de voix", str(Path.home()), SOUND_FILES)
+        if path:
+            self._new_sample(Path(path))
+            self.sample_note.setText(f"Échantillon : {Path(path).name}")
+
+    def _record(self):
+        if self.recorder:
+            self.clock.stop()
+            recorder, self.recorder = self.recorder, None
+            self.record.setText("Enregistrer")
+            self.record.setIcon(theme.icon("record", theme.REC))
+            try:
+                recorder.finish()
+            except OSError as e:
+                self.sample_note.setText(f"Le micro ne marche pas : {str(e)[:120]}")
+                self._new_sample(None)
+                return
+            self.sample_note.setText("Échantillon enregistré.")
+            self._new_sample(recorder.path)
+            return
+        self.editor.player.pause()
+        self.player.stop()
+        path = Path(self.folder.name) / "sample.wav"
+        recorder = Microphone(path)
+        try:
+            recorder.start()
+        except OSError as e:
+            self.sample_note.setText(f"Le micro ne marche pas : {str(e)[:120]}")
+            return
+        self.recorder, self.spent = recorder, 0
+        self.record.setIcon(theme.icon("stop"))
+        self.sample_note.setText("Parle maintenant, puis arrête.")
+        self._tick()
+        self.clock.start()
+        self._update()
+
+    def _tick(self):
+        self.record.setText(f"Arrêter {theme.clock(self.spent / 5)}")
+        if self.spent >= (voice.LONGEST - 1) * 5:
+            self._record()
+        self.spent += 1
+
+    def _create(self):
+        if self.job:
+            self.cancelled = True
+            return
+        name, sample, said = self.name.text().strip(), self.sample, self.said.toPlainText().strip()
+        self.sample_note.setText("Création de la voix…")
+
+        def done(key):
+            self._new_sample(None)
+            self.sample_note.setText("Pas encore d'échantillon.")
+            self.note.setText("Ta voix est créée. Écris un texte.")
+            self.rail.set(self.READ)
+            self.refresh(key)
+        self._start("create", lambda _t: self.studio.create(name, sample, said, lambda: self.cancelled), done,
+                    self.sample_note)

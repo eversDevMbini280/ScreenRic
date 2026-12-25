@@ -796,3 +796,114 @@ def test_banner_thumbnails_play_by_themselves(editor):
     assert last.k == hidden  # hors de vue : rien n'est calculé
     page.rail.buttons[0].click()
     assert not page.interview.clock.isActive()
+
+
+@pytest.fixture
+def voices(editor, studio):
+    """La page de la voix, reliée au faux VoiceStudio."""
+    page = editor.pages["voice"]
+    page.studio.port = studio.server_port
+    editor.open_voice()
+    wait(lambda: page.retry.isEnabled())
+    return page
+
+
+def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeypatch):
+    assert editor.stack.currentWidget() is voices and not voices.speak.isEnabled()
+    voices.rail.set(voices.CREATE)
+    monkeypatch.setattr("screenric.ui.panels.QFileDialog.getOpenFileName", lambda *a: (str(spoken), ""))
+    voices.choose.click()
+    assert not voices.create.isEnabled()  # il manque l'accord
+    voices.consent.setChecked(True)
+    voices.create.click()
+    wait(lambda: voices.voices.count() == 1)
+    assert voices.rail.group.checkedId() == voices.READ and not voices.consent.isChecked()
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.listen.click()
+    wait(lambda: voices.listen.text() == "Arrêter")
+    editor.timeline.seeked.emit(3.0)
+    editor.timeline.select(None)  # un clic à côté des blocs ne ferme pas la page
+    assert editor.stack.currentWidget() is voices
+    voices.add.click()
+    m = editor.project.music[0]
+    assert (m.path, m.track, m.start) == ("voice/001.wav", "mic", 3.0) and voices.listen.text() == "Écouter"
+    assert editor.timeline.selection == ("music", 0) and editor.pages["sound"].title.text() == "Voix clonée"
+    wait(lambda: m.key in editor.player.tracks and not editor.preparing)
+    editor.undo()
+    editor.open_voice()
+    wait(lambda: voices.retry.isEnabled())
+    voices.speak.click()
+    wait(lambda: voices.sound and not voices.job)
+    assert voices.sound.name == "002.wav"  # le premier son sert encore à « Rétablir »
+    voices.shutdown()
+    assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["001.wav"]
+
+
+def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, studio):
+    studio.profiles.insert(0, {"id": "a", "name": "Moi"})
+    voices.refresh()
+    wait(lambda: voices.voices.count() == 1)
+    voices.text.setPlainText("Bonjour")
+    studio.go.clear()
+    voices.speak.click()
+    wait(lambda: any(path == "/generate" for _, path, _ in studio.asked))
+    assert voices.speak.text() == "Annuler" and voices.progress.isVisible()
+    editor.split()  # le montage continue pendant ce temps
+    editor.open_voice()
+    voices.speak.click()
+    wait(lambda: not voices.job, 5)
+    assert voices.note.text() == "Annulé." and not voices.sound and not voices.progress.isVisible()
+    assert studio.left.wait(5)
+
+
+def test_absent_voicestudio_offers_the_download(editor, voices, studio, monkeypatch):
+    from screenric import voice
+    opened = []
+    monkeypatch.setattr("screenric.ui.panels.QDesktopServices.openUrl", lambda u: opened.append(u.toString()))
+    monkeypatch.setattr(voices.studio, "check", lambda: (_ for _ in ()).throw(voice.Absent("pas ouvert")))
+    voices.refresh()
+    wait(lambda: voices.trouble.isVisible())
+    assert not voices.stack.isVisible() and voices.heavy.isVisible()
+    voices.download.click()
+    assert opened == [voice.DOWNLOAD]
+    monkeypatch.undo()
+    voices.retry.click()
+    wait(lambda: voices.stack.isVisible())
+    voices.leave()
+    assert editor.stack.currentIndex() == 0
+
+
+def test_recording_a_sample(voices, spoken, monkeypatch):
+    class Fake:
+        def __init__(self, path):
+            self.path = path
+
+        def start(self):
+            self.path.write_bytes(spoken.read_bytes())
+
+        def finish(self):
+            pass
+    monkeypatch.setattr("screenric.ui.panels.Microphone", Fake)
+    voices.rail.set(voices.CREATE)
+    voices.record.click()
+    assert voices.record.text().startswith("Arrêter") and not voices.sample
+    voices.leave()  # quitter la page arrête le micro
+    assert not voices.recorder and voices.sample.exists()
+
+    def broken(_self):
+        raise OSError("aucun micro trouvé")
+    monkeypatch.setattr(Fake, "start", broken)
+    voices.record.click()
+    assert "aucun micro" in voices.sample_note.text()
+
+
+def test_a_voice_longer_than_the_video_is_announced(editor, studio):
+    path = editor.project.voice_file()
+    path.parent.mkdir()
+    path.write_bytes(studio.sound)
+    editor.player.seek(7.5)
+    assert editor.add_voice(path)
+    wait(lambda: not editor.preparing)
+    assert editor.project.music[0].duration == pytest.approx(1, abs=0.05) and "plus longue" in editor.status.text()

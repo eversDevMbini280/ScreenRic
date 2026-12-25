@@ -44,6 +44,7 @@ got, and any message printed by `python -m screenric`.
 |---|---|
 | `screenric/project.py` | The edit: clips, titles, sounds, undo |
 | `screenric/audio.py`, `beats.py` | Voice clean-up, mixing, beat detection |
+| `screenric/voice.py` | Cloned voice, through a separately installed VoiceStudio |
 | `screenric/titles.py`, `transitions.py` | Title animations and transitions, for preview and export |
 | `screenric/export.py` | The final MP4 |
 | `screenric/capture/linux.py` | Recording through the desktop portal, PipeWire and GStreamer |

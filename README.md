@@ -46,6 +46,24 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 - **Shape the sound** by dragging volume and fades straight on the timeline.
 - **Export** to MP4 in the original size, Full HD or vertical 9:16.
 
+### Let your cloned voice read a text
+
+Record a short sample of your voice once, then type what it should say. The narration lands on the
+timeline like any other sound, with its own volume and fades.
+
+![Typing a text for the cloned voice to read](docs/voice.png)
+
+This needs [VoiceStudio](https://github.com/debpalash/VoiceStudio), a free program you **install separately**
+and leave open while you use it. ScreenRic only talks to it on your own computer (`127.0.0.1:3900`).
+
+- **It is heavy:** allow about 10 GB of disk. It works without a graphics card, but slowly: in our test on
+  4 processor cores, each second of speech took about 10 seconds to make.
+- **On an Intel Mac** VoiceStudio has no local engine, so this feature does not work there.
+- **Licences:** VoiceStudio is AGPL-3.0. Its default voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
+  has separate terms: its weights are CC BY-NC, so **no commercial use**, and its audio tokenizer follows
+  the Boson Higgs Audio 2 and Meta Llama 3 licences. VoiceStudio asks you to accept them.
+- Only clone your own voice, or the voice of someone who agreed.
+
 ### Cut to the beat
 
 ScreenRic finds the beats in your music, shows them as dots, and lines your cuts up with them.
