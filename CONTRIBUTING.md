@@ -8,7 +8,7 @@ Issues and pull requests are welcome in English or French. *Le français est le 
 **Linux** (the capture code needs the system's Python, PyGObject and GStreamer)
 
 ```bash
-sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
 git clone https://github.com/eversDevMbini280/ScreenRic.git
 cd ScreenRic
 /usr/bin/python3 -m venv --system-site-packages .venv
@@ -44,6 +44,7 @@ got, and any message printed by `python -m screenric`.
 |---|---|
 | `screenric/project.py` | The edit: clips, titles, sounds, undo |
 | `screenric/audio.py`, `beats.py` | Voice clean-up, mixing, beat detection |
+| `screenric/denoise.py` | Keeps only the voice, through DeepFilterNet, downloaded on demand |
 | `screenric/voice.py` | Cloned voice, through a separately installed VoiceStudio |
 | `screenric/titles.py`, `transitions.py` | Title animations and transitions, for preview and export |
 | `screenric/export.py` | The final MP4 |

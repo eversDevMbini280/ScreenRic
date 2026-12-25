@@ -40,7 +40,9 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 ### Edit without leaving
 
 - **Cut** with split, trim, delete, reorder and undo. Your original recording is never modified.
-- **Clean up your voice** in one click: less background noise, more clarity, even volume.
+- **Keep only your voice**: one switch removes the fan, the street and the keyboard behind you, then evens out
+  the volume. ScreenRic offers to download the free cleaner once (27 to 39 MB); it then works offline, on your
+  own computer. It cleans the microphone track; the computer's sound is left alone.
 - **Add titles** with 27 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own. Drag them anywhere on the video.
 - **Add** music, photos, title cards and other videos.
 - **Shape the sound** by dragging volume and fades straight on the timeline.
@@ -202,4 +204,6 @@ restyle it and publish your version. A star helps other people find the project.
 
 Developed by **MUPUNU InformatiX**, with help from [Claude](https://claude.com/claude-code), Anthropic's AI
 assistant. The code is under the [MIT licence](LICENSE). The bundled fonts keep
-their own free licences, stored next to them in [screenric/fonts](screenric/fonts).
+their own free licences, stored next to them in [screenric/fonts](screenric/fonts). The voice cleaner is
+[DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache-2.0), downloaded from its own page
+when you ask for it.

@@ -21,7 +21,8 @@ nettoyer ton micro sans abîmer le reste.
 - **Enregistrer** l'écran, une fenêtre ou une zone que tu traces, avec le micro, le son du PC et ta webcam dans une bulle.
 - **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
 - **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
-- **Améliorer ta voix** en un clic : moins de bruit de fond, plus de clarté, un volume régulier.
+- **Ne garder que ta voix** : un bouton retire le ventilateur, la rue ou le clavier derrière toi, puis égalise le volume.
+  Le nettoyeur gratuit ([DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), 27 à 39 Mo) se télécharge une fois, puis marche sans internet.
 - **Habiller** : titres animés (27 animations), 44 styles de texte, 31 étiquettes prêtes, 14 bandeaux d’interview, dégradés, 110 polices libres (et les tiennes),
   contours, étiquettes, cartons, photos.
 - **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.

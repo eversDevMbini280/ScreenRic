@@ -126,7 +126,7 @@ class Music:
 
 
 DEFAULT_MIX = {"mic": 100, "system": 80, "music": 35}
-DEFAULT_VOICE = {"enabled": False, "noise": 50, "clarity": 50, "level": 60}
+DEFAULT_VOICE = {"enabled": False, "noise": 100, "clarity": 50, "level": 60}
 
 
 class Project:

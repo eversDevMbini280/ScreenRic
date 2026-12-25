@@ -5,15 +5,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import audio, ffmpeg, transitions
+from .denoise import Cancelled
 from .titles import span
 
 FPS = 30
 FORMATS = {"original": "Taille d'origine", "1080p": "Full HD 1920 × 1080",
            "vertical": "Vertical 9:16 (1080 × 1920)"}
-
-
-class Cancelled(Exception):
-    pass
 
 
 def output_size(project, fmt):
@@ -177,7 +174,7 @@ def export(project, output, fmt="original", sharpen=False, draw=None,
     partial = output.with_name(output.stem + ".partiel.mp4")
     with tempfile.TemporaryDirectory(dir=project.folder) as tmp:
         tmp = Path(tmp)
-        audio.write_wav(project, audio.prepare(project), tmp / "mix.wav")
+        audio.write_wav(project, audio.prepare(project, cancelled=cancelled), tmp / "mix.wav")
         size, images = output_size(project, fmt), {}
         for i, c in enumerate(project.clips):
             if c.kind == "card":

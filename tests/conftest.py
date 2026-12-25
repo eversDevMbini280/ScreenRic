@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # les tests ne touchent pas aux vrais réglages
 
-from screenric import ffmpeg  # noqa: E402
+from screenric import denoise, ffmpeg  # noqa: E402
 from screenric.project import Project  # noqa: E402
 
 
@@ -20,6 +20,13 @@ from screenric.project import Project  # noqa: E402
 def qt():
     """Une seule application Qt, complète : l'ordre des tests ne change rien."""
     yield QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def no_cleaner(tmp_path_factory, monkeypatch):
+    """Les tests ne voient pas le nettoyeur de voix peut-être installé sur cet ordinateur."""
+    path = tmp_path_factory.mktemp("outils") / "deep-filter"
+    monkeypatch.setattr(denoise, "program", lambda: path)
 
 
 @pytest.fixture

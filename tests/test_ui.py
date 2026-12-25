@@ -1,11 +1,15 @@
 """Parcours complet dans l'éditeur, sans écran."""
+import hashlib
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from screenric import denoise
 from screenric.ui import theme
 from screenric.ui.editor import Editor, ExportDialog
 
@@ -83,6 +87,49 @@ def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     assert target.exists(), dialog.info.text()
 
 
+@pytest.fixture
+def shop(monkeypatch):
+    """Un petit serveur local à la place de GitHub, qui donne le nettoyeur de voix."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "9")
+            self.end_headers()
+            self.wfile.write(b"programme")
+
+        def log_message(self, *_):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(denoise, "address", lambda: f"http://127.0.0.1:{server.server_port}/x")
+    monkeypatch.setattr(denoise, "system", lambda: "test")
+    monkeypatch.setitem(denoise.FILES, "test", ("x", hashlib.sha256(b"programme").hexdigest(), 36))
+    yield monkeypatch
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_voice_cleaner_is_offered_then_used(editor, shop, tmp_path):
+    shop.setattr(denoise, "_run", lambda samples, *_: samples // 2)
+    assert editor.cleaner_box.isHidden()
+    editor.voice_box.setChecked(True)
+    assert not editor.cleaner_box.isHidden() and "36 Mo" in editor.cleaner_note.text()
+    wait(lambda: any(tmp_path.glob("cache/s_*_voice_*.raw")) and not editor.preparing)
+    editor.cleaner_button.click()
+    wait(lambda: editor.cleaner_box.isHidden())
+    wait(lambda: len(list(tmp_path.glob("cache/s_*_clean.raw"))) == 2 and not editor.preparing)
+    assert editor.status.text() == ""
+
+
+def test_a_wrong_cleaner_is_refused(editor, shop):
+    shop.setitem(denoise.FILES, "test", ("x", "0" * 64, 36))
+    editor.voice_box.setChecked(True)
+    editor.cleaner_button.click()
+    wait(lambda: "pas le bon" in editor.cleaner_note.text())
+    assert not denoise.program().exists() and not list(denoise.program().parent.iterdir())
+    assert not editor.cleaner_button.isHidden()  # on peut réessayer
+
+
 def test_keyboard_reaches_the_focused_control(editor):
     """Espace coche la case qui a le focus ; ailleurs, il lance la lecture."""
     editor.activateWindow()
@@ -92,8 +139,8 @@ def test_keyboard_reaches_the_focused_control(editor):
     slider = editor.sliders[0][0]
     before = slider.value()
     slider.setFocus()
-    QTest.keyClick(slider, Qt.Key_Right)
-    assert slider.value() == before + 1
+    QTest.keyClick(slider, Qt.Key_Left)
+    assert slider.value() == before - 1
     editor.timeline.setFocus()
     QTest.keyClick(editor.timeline, Qt.Key_Space)
     assert editor.player.playing

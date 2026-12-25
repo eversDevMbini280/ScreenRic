@@ -9,12 +9,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
                                QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import audio, beats, transitions
+from .. import audio, beats, denoise, transitions
 from ..export import FORMATS, Cancelled, export
 from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
 from . import theme
+from .download import CleanerDownload
 from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
 from .panels import CalmSlider, CutPage, SoundPage, TextPage, VoicePage, label
 from .preview import Player, Preview
@@ -227,6 +228,7 @@ class Editor(Backdrop):
                             ("level", "Puissance"))]
         for r in self.voice_rows:
             box.addWidget(r)
+        box.addWidget(self._cleaner())
         box.addSpacing(8)
         box.addWidget(label("Volumes", "heading"))
         mix = lambda: self.project.mix
@@ -248,6 +250,50 @@ class Editor(Backdrop):
         self.unfold = QVariantAnimation(self, duration=220, easingCurve=QEasingCurve.OutCubic)
         self.unfold.valueChanged.connect(panel.setFixedWidth)
         return panel
+
+    def _cleaner(self):
+        """Proposé tant que le programme qui ne garde que la voix n'est pas là."""
+        self.cleaner_box = QWidget()
+        box = QVBoxLayout(self.cleaner_box)
+        box.setContentsMargins(0, 4, 0, 0)
+        self.cleaner_note = label("", "muted")
+        box.addWidget(self.cleaner_note)
+        self.cleaner_button = QPushButton("Installer le nettoyeur")
+        self.cleaner_button.clicked.connect(self._get_cleaner)
+        box.addWidget(self.cleaner_button)
+        self.cleaner_bar = QProgressBar(textVisible=False, visible=False)
+        box.addWidget(self.cleaner_bar)
+        self.download = CleanerDownload(self)
+        self.download.progress.connect(self.cleaner_bar.setValue)
+        self.download.ready.connect(self._cleaner_ready)
+        self.download.failed.connect(self._cleaner_failed)
+        return self.cleaner_box
+
+    def _get_cleaner(self):
+        self.cleaner_button.hide()
+        self.cleaner_bar.setValue(0)
+        self.cleaner_bar.show()
+        self.download.start()
+
+    def _cleaner_ready(self):
+        self._show_voice()
+        self._voice_changed()
+
+    def _cleaner_failed(self, message):
+        self.cleaner_note.setText(message)
+        self.cleaner_bar.hide()
+        self.cleaner_button.show()
+
+    def _show_voice(self):
+        """Réglages de la voix, visibles seulement quand ils servent."""
+        on = self.project.voice["enabled"]
+        for r in self.voice_rows:
+            r.setVisible(on)
+        missing = denoise.supported() and not denoise.ready()
+        if missing and not self.download.reply:
+            self.cleaner_note.setText("Pour n'entendre que ta voix, installe le nettoyeur gratuit DeepFilterNet "
+                                      f"({denoise.megabytes()} Mo, une seule fois).")
+        self.cleaner_box.setVisible(on and missing)
 
     def _resize_panel(self, width):
         """Les options se déploient et poussent la vidéo sur le côté."""
@@ -291,6 +337,7 @@ class Editor(Backdrop):
                 str(self.project.folder / "cover.jpg"))
         self.voice_timer.stop()
         self.pages["voice"].shutdown()
+        self.download.stop()
         self.player.close()
         self.save()
         if shutil.disk_usage(self.project.folder).free < 10e9:
@@ -313,8 +360,7 @@ class Editor(Backdrop):
             slider.setValue(store()[key])
             value.setText(str(store()[key]))
         self.voice_box.setChecked(self.project.voice["enabled"])
-        for r in self.voice_rows:
-            r.setVisible(self.project.voice["enabled"])
+        self._show_voice()
         self._loading = False
 
     def current(self):
@@ -419,8 +465,7 @@ class Editor(Backdrop):
             return
         self.project.checkpoint()
         self.project.voice["enabled"] = on
-        for r in self.voice_rows:
-            r.setVisible(on)
+        self._show_voice()
         self._voice_changed()
 
     def prepare(self):
@@ -429,7 +474,8 @@ class Editor(Backdrop):
             self.prepare_again = True
             return
         self.preparing = True
-        self.say(self.PREPARING)
+        self.working = self.PREPARING
+        self.say(self.working)
         copy = self._copy()
 
         def done(tracks):
@@ -438,17 +484,32 @@ class Editor(Backdrop):
                 return
             self.player.tracks = tracks
             self.timeline.set_tracks(tracks)
-            if self.status.text() == self.PREPARING:  # un autre message, lui, reste lisible
+            if self.status.text() == self.working:  # un autre message, lui, reste lisible
                 self.say("")
             if self.prepare_again:
                 self.prepare_again = False
                 self.prepare()
 
         def failed(e):
-            self.preparing = self.prepare_again = False
-            if self.alive:
-                self.say(f"Son illisible : {str(e)[:120]}")
-        run(lambda _t: audio.prepare(copy), done, failed)
+            again, self.preparing, self.prepare_again = self.prepare_again, False, False
+            if not self.alive:
+                return
+            if isinstance(e, Cancelled):  # la voix ne doit plus être améliorée
+                if again:
+                    self.prepare()
+                return
+            self.say(str(e)[:200] if isinstance(e, denoise.Broken) else f"Son illisible : {str(e)[:120]}")
+
+        def advance(fraction):
+            if self.alive and self.status.text() == self.working:
+                self.working = f"Nettoyage de ta voix… {fraction * 100:.0f} %"
+                self.say(self.working)
+        task = Task(lambda t: audio.prepare(copy, t.report, lambda: not (
+            self.alive and self.project.voice["enabled"])))
+        task.progress.connect(advance)
+        task.done.connect(done)
+        task.failed.connect(failed)
+        task.start()
 
     def _copy(self):
         copy = Project(self.project.folder)
