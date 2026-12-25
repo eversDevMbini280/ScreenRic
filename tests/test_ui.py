@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 from conftest import LocalServer
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -15,10 +15,18 @@ from screenric.ui import theme
 from screenric.ui.editor import Editor, ExportDialog
 
 
+def pause(ms):
+    """Attend comme la vraie application. QTest.qWait, lui, arrête tous les fils Python : un lecteur
+    de Qt qui en attend un se bloque alors pour toujours (vu sur Mac)."""
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
 def wait(condition, seconds=15):
     end = time.time() + seconds
     while not condition() and time.time() < end:
-        QTest.qWait(20)
+        pause(20)
     assert condition()
 
 
@@ -51,9 +59,9 @@ def test_edit_play_and_undo(editor):
     # La lecture traverse le carton puis la coupure et avance à vitesse réelle.
     editor.player.seek(1.5)
     editor.player.play()
-    QTest.qWait(1000)  # la sortie audio met un instant à démarrer
+    pause(1000)  # la sortie audio met un instant à démarrer
     start, position = time.time(), editor.player.position
-    QTest.qWait(2500)
+    pause(2500)
     assert editor.player.position - position == pytest.approx(time.time() - start, abs=0.15)
     editor.player.pause()
     wait(lambda: editor.player.images)
@@ -69,7 +77,7 @@ def test_drag_trims_clip(editor):
     QTest.mousePress(t, Qt.LeftButton, Qt.NoModifier, QPoint(x, y))
     for dx in (10, 30, int(t.scale)):
         QTest.mouseMove(t, QPoint(x - dx, y))
-        QTest.qWait(10)
+        pause(10)
     QTest.mouseRelease(t, Qt.LeftButton, Qt.NoModifier, QPoint(x - int(t.scale), y))
     assert editor.project.clips[0].duration == pytest.approx(3.0, abs=0.1)
     editor.undo()
@@ -151,7 +159,7 @@ def test_menu_rows_do_not_overlap(editor):
     dialog = ExportDialog(editor, editor._copy())
     dialog.show()
     dialog.format.showPopup()
-    QTest.qWait(200)
+    pause(200)
     view, model = dialog.format.view(), dialog.format.model()
     rows = [view.visualRect(model.index(i, 0)) for i in range(dialog.format.count())]
     assert all(r.height() >= 36 for r in rows)
@@ -479,7 +487,7 @@ def drag(t, a, b):
     QTest.mousePress(t, Qt.LeftButton, pos=a)
     for k in (1, 2, 3):
         QTest.mouseMove(t, a + (b - a) * k / 3)
-        QTest.qWait(5)
+        pause(5)
     QTest.mouseRelease(t, Qt.LeftButton, pos=b)
 
 
@@ -805,7 +813,7 @@ def test_unselected_text_moves_in_one_gesture_and_the_video_keeps_its_size(edito
     QTest.mousePress(view, Qt.LeftButton, pos=start.toPoint())
     for i in range(1, 9):
         QTest.mouseMove(view, (start + QPoint(-8 * i, -9 * i)).toPoint())
-        QTest.qWait(30)
+        pause(30)
         assert view.width() == wide
     assert (view._bounds(text).center() - start - QPoint(-64, -72)).manhattanLength() < 3
     QTest.mouseRelease(view, Qt.LeftButton, pos=(start + QPoint(-64, -72)).toPoint())
