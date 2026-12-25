@@ -23,11 +23,15 @@ class FakePortal:
         pass
 
 
-def test_pause_resume_makes_two_clean_segments(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["x264enc", "openh264enc"])
+def test_pause_resume_makes_two_clean_segments(tmp_path, monkeypatch, name):
     app = QApplication.instance() or QApplication([])  # noqa: F841
     linux.Gst.init(None)
-    if not linux.Gst.ElementFactory.find("openh264enc"):
-        pytest.skip("openh264enc absent")
+    find = linux.Gst.ElementFactory.find
+    if not find(name):
+        pytest.skip(f"{name} absent")
+    monkeypatch.setattr(linux.Gst.ElementFactory, "find", lambda n: n == name and find(n))
+    assert linux.encoder(4_000_000).startswith(name)
     monkeypatch.setattr(linux.LinuxRecorder, "_video", lambda s: (
         "videotestsrc name=video is-live=true ! video/x-raw,format=BGRx,width=1365,height=767"))
     monkeypatch.setattr(linux.LinuxRecorder, "_audio", lambda s: [

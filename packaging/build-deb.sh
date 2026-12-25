@@ -58,7 +58,7 @@ Homepage: https://github.com/eversDevMbini280/ScreenRic
 Section: video
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtmultimedia, python3-pyside6.qtsvg, python3-pyside6.qtnetwork, qt6-svg-plugins, python3-numpy, ffmpeg, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-util1, libxcb-image0, libxcb-render-util0
+Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtmultimedia, python3-pyside6.qtsvg, python3-pyside6.qtnetwork, qt6-svg-plugins, python3-numpy, ffmpeg, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-util1, libxcb-image0, libxcb-render-util0
 Description: Light screen recorder with a built-in video editor
  Records the screen, a window or an area, with the microphone and the
  computer's sound on separate tracks, then cuts, titles and exports the video.

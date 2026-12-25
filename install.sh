@@ -18,7 +18,7 @@ python=/usr/bin/python3
 if ! "$python" -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None)
 import sys; sys.exit(not all(map(Gst.ElementFactory.find, ("pipewiresrc", "openh264enc", "pulsesrc", "opusenc", "matroskamux"))))' 2>/dev/null; then
   echo "Il manque des composants. Sous Ubuntu ou Debian :"
-  echo "  sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad"
+  echo "  sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly"
   exit 1
 fi
 
