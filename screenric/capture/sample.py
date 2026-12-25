@@ -26,6 +26,9 @@ class LinuxMicrophone:
         self.file.setframerate(RATE)
         self.source = QAudioSource(device, fmt)
         self.flow = self.source.start()
+        if self.flow is None:  # micro refusé, ou déjà pris
+            self.file.close()
+            raise OSError("il est refusé ou déjà utilisé")
         self.flow.readyRead.connect(self._write)
 
     def _write(self):
@@ -52,6 +55,8 @@ class SystemMicrophone:
         self.thread.join(2)
         if self.thread.error:
             raise OSError(self.thread.error)
+        if self.thread.is_alive():
+            raise OSError("il ne répond plus")
 
 
 Microphone = LinuxMicrophone if sys.platform.startswith("linux") else SystemMicrophone

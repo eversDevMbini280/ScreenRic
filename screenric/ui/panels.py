@@ -1178,13 +1178,14 @@ class VoicePage(Page):
             return
         chosen = chosen or self.voices.currentData()
         self.retry.setEnabled(False)
+        self.lookup = lookup = object()  # une réponse plus ancienne, arrivée en retard, ne compte plus
 
         def look(_task):
             self.studio.check()
             return self.studio.voices()
 
         def done(voices):
-            if self.closed:
+            if self.closed or self.lookup is not lookup:
                 return
             self._show_trouble(None)
             self.voices.clear()
@@ -1194,7 +1195,11 @@ class VoicePage(Page):
             if not voices:
                 self.note.setText("Commence par « Créer ma voix ».")
             self._update()
-        run(look, done, lambda e: self.closed or self._show_trouble(e))
+
+        def failed(error):
+            if not self.closed and self.lookup is lookup:
+                self._show_trouble(error)
+        run(look, done, failed)
 
     def _show_trouble(self, error):
         self.retry.setEnabled(True)

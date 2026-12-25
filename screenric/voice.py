@@ -178,7 +178,11 @@ class VoiceStudio:
                           cancelled=cancelled)
         target = Path(target)
         target.parent.mkdir(exist_ok=True)
-        target.write_bytes(sound)
+        try:
+            target.write_bytes(sound)
+        except OSError:  # disque plein : pas de moitié de fichier dans le projet
+            target.unlink(missing_ok=True)
+            raise
         return not done.get("dropped_chunks")
 
 

@@ -134,3 +134,15 @@ def test_voice_is_an_ordinary_sound_saved_and_exported(project, client, tmp_path
     heard = np.abs(np.fromfile(tmp_path / "out.raw", "<i2").astype(int))
     assert heard[int(1.3 * audio.RATE):int(2.7 * audio.RATE)].max() > 2000
     assert heard[:int(0.8 * audio.RATE)].max() < 50 > heard[int(3.3 * audio.RATE):].max()
+
+
+def test_a_refused_microphone_is_an_ordinary_error(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from screenric.capture import sample
+    device = SimpleNamespace(isNull=lambda: False)
+    monkeypatch.setattr(sample, "QMediaDevices", SimpleNamespace(defaultAudioInput=lambda: device))
+    monkeypatch.setattr(sample, "QAudioSource", lambda *_: SimpleNamespace(start=lambda: None))
+    with pytest.raises(OSError, match="refusé"):
+        sample.LinuxMicrophone(tmp_path / "a.wav").start()
+    (tmp_path / "a.wav").unlink()  # le fichier est bien refermé
