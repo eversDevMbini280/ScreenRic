@@ -32,3 +32,5 @@ packages = ["screenric", "screenric.capture", "screenric.ui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+faulthandler_timeout = 120  # a stuck test shows where it is, then stops
+faulthandler_exit_on_timeout = true

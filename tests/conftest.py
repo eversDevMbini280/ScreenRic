@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -56,9 +57,17 @@ STARTING = {"detail": "[starting] VoiceStudio is still starting (Loading ML runt
             "step": "ml_imports"}
 
 
-class FakeStudio(ThreadingHTTPServer):
-    """Imite les adresses de VoiceStudio dont ScreenRic se sert."""
+class LocalServer(ThreadingHTTPServer):
+    """Sans la recherche du nom de l'ordinateur, qui prend 35 secondes sur certains Mac."""
     daemon_threads = True
+
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class FakeStudio(LocalServer):
+    """Imite les adresses de VoiceStudio dont ScreenRic se sert."""
 
     def __init__(self, sound):
         super().__init__(("127.0.0.1", 0), FakeAnswers)
