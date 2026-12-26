@@ -10,7 +10,7 @@ import pytest
 
 from screenric import audio, denoise, extras, ffmpeg, voice
 from screenric.export import export
-from screenric.project import Project
+from screenric.project import Project, Text
 from screenric.titles import draw_png
 
 
@@ -74,6 +74,58 @@ def test_speak_writes_the_sound_and_reports(engine, moi, tmp_path):
     assert asked["--model"] == str(extras.MODEL.path)
 
 
+def test_ready_voices_need_no_sample(engine, tmp_path):
+    for key in voice.READY:
+        voice.speak(key, "Bonjour.", tmp_path / "001.wav")
+        asked = engine.asked()
+        assert asked["said"] == voice.READY_SAID and asked["--ref-wav"].endswith(f"{key}.wav")
+        with wave.open(asked["--ref-wav"]) as w:
+            assert voice.SHORTEST < w.getnframes() / w.getframerate() < 6
+    assert not voice.voices()  # elles ne se mélangent pas à celles de l'utilisateur
+
+
+@pytest.mark.parametrize("text, lines", [
+    ("Bonjour à tous ! M. Dupont a payé 3.5 euros.\nEt voilà le site www.exemple.com, regarde.",
+     ["Bonjour à tous !", "M. Dupont a payé 3.5 euros.", "Et voilà le site www.exemple.com, regarde."]),
+    ("Merci. À la prochaine fois. Salut", ["Merci. À la prochaine fois.", "Salut"]),
+    ("Dans cette longue vidéo, je vais te montrer comment tout installer, puis comment régler le son du micro.",
+     ["Dans cette longue vidéo, je vais te montrer comment tout installer,", "puis comment régler le son du micro."]),
+    (" \n ", [])])
+def test_a_text_is_cut_into_sentences(text, lines):
+    assert voice.split(text) == lines
+
+
+@pytest.mark.parametrize("title, said", [("Mon nom\nMa fonction", "Mon nom, Ma fonction."), ("Prêt ?", "Prêt ?"),
+                                         ("  Super 🔥\n", "Super."), ("🔥 !", ""), ("d'abord,", "d'abord,")])
+def test_a_title_becomes_a_sentence(title, said):
+    assert voice.sentence(title) == said
+
+
+def sound(path, *parts):
+    """Un son fait de (secondes, parle ou non)."""
+    data = [np.full(int(s * 24000), 8000 if on else 20, "<i2") for s, on in parts]
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(np.concatenate(data).tobytes())
+    return path
+
+
+def test_each_sentence_is_found_in_the_sound(tmp_path):
+    lines = ["Un deux trois, quatre cinq.", "Six sept huit neuf dix.", "Onze douze."]
+    # La virgule fait un vrai silence, et la voix ne lit pas à vitesse constante.
+    path = sound(tmp_path / "a.wav", (1.2, 1), (0.3, 0), (0.9, 1), (0.3, 0), (1.7, 1), (0.2, 0), (0.9, 1))
+    spans = voice.moments(path, lines)
+    assert np.allclose(spans, [(0, 2.55), (2.55, 4.5), (4.5, 5.5)], atol=0.02)
+
+
+def test_a_voice_without_pauses_is_shared_out(tmp_path):
+    spans = voice.moments(sound(tmp_path / "a.wav", (4, 1)), ["Abcde fghij.", "Abcde fghij."])
+    assert np.allclose(spans, [(0, 2), (2, 4)], atol=0.05)
+    assert voice.moments(tmp_path / "a.wav", ["Bonjour."]) == [(0.0, 4.0)]
+
+
 def test_failures_are_explained_and_leave_no_file(moi, tmp_path):
     with pytest.raises(voice.VoiceError, match="plus de mémoire"):
         voice.speak(moi, "Ce texte échoue.", tmp_path / "001.wav")
@@ -109,6 +161,32 @@ def test_voice_is_an_ordinary_sound_saved_and_exported(project, moi, tmp_path):
     heard = np.abs(np.fromfile(tmp_path / "out.raw", "<i2").astype(int))
     assert heard[int(1.3 * audio.RATE):int(2.7 * audio.RATE)].max() > 2000
     assert heard[:int(0.8 * audio.RATE)].max() < 50 > heard[int(3.3 * audio.RATE):].max()
+
+
+def test_subtitles_follow_the_voice_and_stop_with_the_video(project):
+    end = project.duration
+    project.add_subtitles(end - 3, [("Un", 0.0, 1.5), ("Deux", 1.5, 4.0), ("Trois", 4.0, 5.0)])
+    assert [(t.text, t.start, t.duration) for t in project.texts] == [("Un", end - 3, 1.5), ("Deux", end - 1.5, 1.5)]
+
+
+def test_the_texts_of_the_video_are_read_one_after_the_other(project, tmp_path):
+    path = sound(tmp_path / "a.wav", (6, 1))
+    project.texts = [Text("Suivant", 2.0, 1.0), Text("Titre", 0.0, 1.0), Text("Avec le titre", 0.5, 4.0)]
+    missed = project.read_texts(path, [("Titre", 0.0, 1.5), ("Avec le titre", 1.5, 2.5), ("Suivant", 2.5, 3.5),
+                                       ("Effacé entre-temps", 3.5, 6.0)])
+    assert missed == 1
+    following, title, along = project.texts
+    assert (title.start, title.duration) == (0.0, 1.5)  # allongé jusqu'au bout de sa lecture
+    assert (along.start, along.duration) == (0.5, 4.0)  # ils se voyaient ensemble : seul le son attend
+    assert (following.start, following.duration) == (2.0, pytest.approx(1.8))
+    assert [(m.start, m.offset, m.duration, m.track) for m in project.music] == [
+        (0.0, 0.0, 1.5, "mic"), (pytest.approx(1.65), 1.5, 1.0, "mic"), (pytest.approx(2.8), 2.5, 1.0, "mic")]
+
+
+def test_a_text_waits_for_the_previous_reading(project, tmp_path):
+    project.texts = [Text("Un", 0.0, 1.0), Text("Deux", 1.0, 1.0), Text("Trop tard", project.duration - 0.05, 0.05)]
+    assert project.read_texts(sound(tmp_path / "a.wav", (3, 1)), [("Un", 0, 2), ("Deux", 2, 3), ("Trop tard", 2, 3)]) == 1
+    assert [t.start for t in project.texts[:2]] == [0.0, pytest.approx(2.15)]
 
 
 def test_a_refused_microphone_is_an_ordinary_error(tmp_path, monkeypatch):

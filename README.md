@@ -47,12 +47,16 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 - **Shape the sound** by dragging volume and fades straight on the timeline.
 - **Export** to MP4 in the original size, Full HD or vertical 9:16.
 
-### Let your cloned voice read a text
+### Voice-over: type a text, it is read aloud
 
-Record a short sample of your voice once, then type what it should say. The narration lands on the
-timeline like any other sound, with its own volume and fades.
+- **With your own voice**, cloned from a short sample, or with one of four ready-made voices.
+- **Paste a script**: it is read in one go, and each sentence can show on screen while it is said.
+- **Or read the texts already on the video**, each one when it appears. A text stays on screen until its
+  reading ends.
 
-![Typing a text for the cloned voice to read](docs/voice.png)
+The voice-over lands on the timeline like any other sound, with its own volume and fades.
+
+![The voice-over page](docs/voice.png)
 
 Everything is part of ScreenRic: there is no other program to install and no account. The voice stays on
 your computer.
@@ -61,7 +65,7 @@ your computer.
   once). You can record and edit meanwhile. After that it works offline.
 - **It works without a graphics card.** On Linux and Windows computers with 4 processor cores, each second
   of speech took between 5 and 18 seconds to make in our tests; on a virtual Mac, close to a minute.
-- **No commercial use of the cloned voice:** the voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
+- **No commercial use of the voice-over**, cloned or ready-made: the voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
   is under CC BY-NC, and its audio part follows the Boson Higgs Audio 2 and Meta Llama 3 licences. This does
   not concern the rest of ScreenRic.
 - Only clone your own voice, or the voice of someone who agreed.
@@ -206,4 +210,5 @@ Developed by **MUPUNU InformatiX**, with help from [Claude](https://claude.com/c
 assistant. The code is under the [MIT licence](LICENSE). The bundled fonts keep
 their own free licences, stored next to them in [screenric/fonts](screenric/fonts). The voice cleaner is
 [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache-2.0), downloaded from its own page
-at the first start. The cloned voice uses [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) (MIT).
+at the first start. The voice-over uses [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) (MIT);
+its four ready-made voices were invented by the OmniVoice model and belong to nobody.

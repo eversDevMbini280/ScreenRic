@@ -223,6 +223,36 @@ class Project:
         used = [int(f.stem) for f in (self.folder / "voice").glob("*.wav") if f.stem.isdigit()]
         return self.folder / "voice" / f"{max(used, default=0) + 1:03}.wav"
 
+    def add_subtitles(self, at, spans):
+        """Affiche chaque phrase pendant qu'une voix, posée à l'instant `at`, la dit. spans : [(texte, début, fin)]"""
+        for text, begin, end in spans:
+            end = min(at + end, self.duration)
+            if end - at - begin >= MIN_CLIP:
+                self.texts.append(Text(text, at + begin, end - at - begin))
+
+    def read_texts(self, path, spans):
+        """Pose sous chaque texte de la vidéo le passage du son qui le lit. spans : [(texte, début, fin)]
+
+        Un texte trop court reste affiché jusqu'au bout de sa lecture. Deux textes ne sont jamais lus en même
+        temps : le suivant attend, à l'écran aussi s'ils se suivaient. Renvoie le nombre de textes non lus."""
+        length, file = ffmpeg.probe(path)["duration"], self._store(path)
+        waiting, free, shown, missed = sorted(self.texts, key=lambda t: t.start), 0.0, 0.0, 0
+        for text, begin, end in spans:
+            t = next((t for t in waiting if t.text == text), None)  # il a pu changer pendant la lecture
+            at = max(t.start, free) if t else self.duration
+            if self.duration - at < MIN_CLIP:
+                missed += 1
+                continue
+            waiting.remove(t)
+            planned = t.start + t.duration
+            if t.start >= shown - 0.01:
+                t.start = at
+            said = min(end - begin, self.duration - at)
+            t.duration = max(t.duration, at + said - t.start)
+            self.music.append(Music(file, at, length, said, begin, "mic"))
+            free, shown = at + said + 0.15, max(shown, planned)
+        return missed
+
     def add_photo(self, path, seconds=3.0):
         """Une photo devient une courte vidéo fixe : tout le reste fonctionne alors sans rien changer."""
         folder = self.folder / "photos"

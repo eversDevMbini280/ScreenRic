@@ -7,6 +7,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from screenric import denoise, extras, voice
+from screenric.project import Text
 from screenric.ui import theme
 from screenric.ui.editor import Editor, ExportDialog
 from screenric.ui.main import MainWindow
@@ -843,7 +844,8 @@ def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeyp
     assert not voices.create.isEnabled()  # il manque l'accord
     voices.consent.setChecked(True)
     voices.create.click()
-    wait(lambda: voices.voices.count() == 1)
+    wait(lambda: not voices.job)
+    assert voices.voices.currentText() == "Ma voix" and voices.voices.count() == 1 + len(voice.READY)
     assert voices.rail.group.checkedId() == voices.READ and not voices.consent.isChecked()
     voices.text.setPlainText("Bonjour à tous.")
     voices.speak.click()
@@ -856,15 +858,44 @@ def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeyp
     voices.add.click()
     m = editor.project.music[0]
     assert (m.path, m.track, m.start) == ("voice/001.wav", "mic", 3.0) and voices.listen.text() == "Écouter"
-    assert editor.timeline.selection == ("music", 0) and editor.pages["sound"].title.text() == "Voix clonée"
+    assert editor.timeline.selection == ("music", 0) and editor.pages["sound"].title.text() == "Voix off"
+    assert [(t.text, t.start, t.duration) for t in editor.project.texts] == [("Bonjour à tous.", 3.0, 2.0)]
     wait(lambda: m.key in editor.player.tracks and not editor.preparing)
     editor.undo()
+    assert not editor.project.music and not editor.project.texts  # d'un seul coup
     editor.open_voice()
+    voices.show_text.setChecked(False)
     voices.speak.click()
     wait(lambda: voices.sound and not voices.job)
     assert voices.sound.name == "002.wav"  # le premier son sert encore à « Rétablir »
     voices.shutdown()
     assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["001.wav"]
+
+
+def test_the_texts_of_the_video_are_read_by_a_ready_voice(editor, voices, engine):
+    voices.what.group.button(1).click()
+    assert "Aucun texte" in voices.count.text() and not voices.speak.isEnabled() and voices.text.isHidden()
+    editor.project.texts = [Text("Fin", 4.0, 1.0), Text("Mon nom\nMa fonction", 1.0, 0.5)]
+    editor.open_voice()
+    assert voices.count.text().startswith("2 textes") and not voices.remove.isEnabled()
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    assert engine.asked()["text"] == "Mon nom, Ma fonction.\nFin."
+    voices.add.click()
+    last, first = editor.project.texts
+    assert [m.start for m in editor.project.music] == [1.0, 4.0] and last.start == 4.0
+    assert first.duration == pytest.approx(editor.project.music[0].duration)
+    editor.undo()
+    assert editor.project.texts[1].duration == 0.5 and not editor.project.music
+
+
+def test_subtitles_can_be_left_out(editor, voices, engine):
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.show_text.setChecked(False)
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.add.click()
+    assert len(editor.project.music) == 1 and not editor.project.texts
 
 
 def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, engine, spoken):
@@ -901,12 +932,14 @@ def test_the_page_waits_for_the_voice_to_be_installed(editor, voices, engine, sh
 def test_a_voice_can_be_deleted(voices, spoken, monkeypatch):
     voice.create("Moi", spoken, "Bonjour")
     voices.refresh()
+    assert not voices.remove.isEnabled()  # une voix prête ne s'efface pas
+    voices.voices.setCurrentIndex(0)
     answers = [False, True]
     monkeypatch.setattr("screenric.ui.panels.confirm_delete", lambda *_: answers.pop(0))
     voices.remove.click()
-    assert voices.voices.count() == 1
+    assert voices.voices.count() == 1 + len(voice.READY)
     voices.remove.click()
-    assert voices.voices.count() == 0 and not voices.remove.isEnabled() and not voice.voices()
+    assert voices.voices.count() == len(voice.READY) and not voices.remove.isEnabled() and not voice.voices()
 
 
 def test_the_home_page_says_the_voice_is_being_installed(monkeypatch, shop):

@@ -35,8 +35,12 @@ voice._run(["--model", extras.MODEL.path, "--codec", extras.CODEC.path, "--steps
 check(sample)
 key = voice.create("Essai", sample, voice.SENTENCE)
 begin, seen = time.time(), []
-voice.speak(key, "Voici ma nouvelle vidéo. Elle est très courte.", folder / "voice.wav", seen.append)
+lines = ["Voici ma nouvelle vidéo.", "Elle est très courte."]
+voice.speak(key, "\n".join(lines), folder / "voice.wav", seen.append)
 spent = time.time() - begin
 print(f"{spent / check(folder / 'voice.wav'):.1f} s de calcul par seconde de voix")
+spans = voice.moments(folder / "voice.wav", lines)
+print("phrases :", spans)
+assert all(end - begin > 0.5 for begin, end in spans)
 assert seen[-1] == 1 and voice.voices() == [(key, "Essai")]
 voice.delete(key)

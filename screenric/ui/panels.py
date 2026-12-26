@@ -1,4 +1,4 @@
-"""Panneaux d'options du montage : texte, son d'un bloc, transition, voix clonée."""
+"""Panneaux d'options du montage : texte, son d'un bloc, transition, voix off."""
 import math
 import tempfile
 from contextlib import suppress
@@ -958,7 +958,7 @@ class SoundPage(Page):
         silent = clip and item.detached
         self.title.setText("Morceau de vidéo" if clip else
                            {"mic": "Micro", "system": "Son du PC"}[kind] if tied else
-                           "Voix clonée" if kind == "music" and item.track == "mic" and item.source < 0 else
+                           "Voix off" if kind == "music" and item.track == "mic" and item.source < 0 else
                            self.NAMES[item.track])
         for w in self.levels:
             w.setVisible(not silent)
@@ -1031,7 +1031,7 @@ SOUND_FILES = ("Sons et vidéos (*.wav *.mp3 *.ogg *.opus *.flac *.m4a *.aac *.m
 
 
 class VoicePage(Page):
-    """Voix clonée : lit un texte avec la voix de l'utilisateur."""
+    """Voix off : lit un texte, ou ceux de la vidéo, avec la voix de l'utilisateur ou une voix prête."""
     MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic")), 460
     READ, CREATE = 0, 1
 
@@ -1040,9 +1040,10 @@ class VoicePage(Page):
         self.job = None  # création ou lecture en cours ; une seule à la fois
         self.cancelled = self.closed = False
         self.sound, self.kept = None, False  # dernier son généré, et s'il a été ajouté à la vidéo
+        self.spans, self.titles = [], False  # quand chaque phrase y est dite, et si ce sont les textes de la vidéo
         self.sample = self.recorder = None
         self.folder = tempfile.TemporaryDirectory(prefix="screenric-", ignore_cleanup_errors=True)
-        self.title.setText("Voix clonée")
+        self.title.setText("Voix off")
 
         self.trouble = QWidget(visible=False)
         box = QVBoxLayout(self.trouble)
@@ -1071,11 +1072,18 @@ class VoicePage(Page):
         self.remove.clicked.connect(self._remove)
         row.addWidget(self.remove)
         box.addLayout(row)
-        self.text = QPlainTextEdit(placeholderText="Écris ici ce que ta voix doit dire.",
+        self.what = Segments(("Mon texte", "Textes de la vidéo"))
+        self.what.picked.connect(self._update)
+        box.addWidget(self.what)
+        self.text = QPlainTextEdit(placeholderText="Écris ici ce que la voix doit dire.",
                                    accessibleName="Texte à lire", tabChangesFocus=True)
-        self.text.setFixedHeight(84)  # les boutons restent visibles sans défiler
+        self.text.setFixedHeight(64)  # les boutons restent visibles sans défiler
         box.addWidget(self.text)
-        self.speak = QPushButton("Lire avec ma voix")
+        self.show_text = QCheckBox("Afficher le texte pendant la lecture", checked=True)
+        box.addWidget(self.show_text)
+        self.count = label("", "muted")
+        box.addWidget(self.count)
+        self.speak = QPushButton("Lire")
         self.speak.setProperty("role", "primary")
         self.speak.clicked.connect(self._speak)
         box.addWidget(self.speak)
@@ -1127,6 +1135,7 @@ class VoicePage(Page):
         self.player.playbackStateChanged.connect(self._heard)
         self.clock = QTimer(self, interval=200)
         self.clock.timeout.connect(self._tick)
+        self.voices.currentIndexChanged.connect(self._update)
         self.text.textChanged.connect(self._update)
         self.said.textChanged.connect(self._update)
         self.name.textChanged.connect(self._update)
@@ -1164,9 +1173,15 @@ class VoicePage(Page):
     def _update(self, *_):
         """Chaque bouton n'est actif que lorsqu'il sert."""
         busy, reading = bool(self.job), self.job == "speak"
-        self.speak.setText("Annuler" if reading else "Lire avec ma voix")
-        self.speak.setEnabled(reading or not busy and self.voices.count() > 0
-                              and bool(self.text.toPlainText().strip()))
+        titles = self.what.group.checkedId() == 1
+        for w in (self.text, self.show_text):
+            w.setVisible(not titles)
+        self.count.setVisible(titles)
+        texts = len(self._titles())
+        self.count.setText(f"{texts} texte{'s' * (texts > 1)} à lire. Chacun sera dit au moment où il s'affiche."
+                           if texts else "Aucun texte sur la vidéo. Ajoutes-en avec le bouton « Texte ».")
+        self.speak.setText("Annuler" if reading else "Lire")
+        self.speak.setEnabled(reading or not busy and bool(texts if titles else voice.sentence(self.text.toPlainText())))
         self.create.setText("Annuler" if self.job == "create" else "Créer la voix")
         self.create.setEnabled(self.job == "create" or not busy and bool(
             self.sample and not self.recorder and self.consent.isChecked()
@@ -1175,8 +1190,8 @@ class VoicePage(Page):
             w.setEnabled(bool(self.sound) and not reading)
         self.record.setEnabled(not busy)
         self.choose.setEnabled(not busy and not self.recorder)
-        for w in (self.voices, self.remove):
-            w.setEnabled(not busy and self.voices.count() > 0)
+        self.voices.setEnabled(not busy)
+        self.remove.setEnabled(not busy and self.voices.currentData() not in voice.READY)
 
     def refresh(self, chosen=None):
         """Relit les voix rangées sur l'ordinateur."""
@@ -1185,11 +1200,9 @@ class VoicePage(Page):
             return
         chosen, voices = chosen or self.voices.currentData(), voice.voices()
         self.voices.clear()
-        for key, name in voices:
+        for key, name in (*voices, *voice.READY.items()):
             self.voices.addItem(name, key)
-        self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)) if voices else -1)
-        if not voices:
-            self.note.setText("Commence par « Créer ma voix ».")
+        self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)))
         self._update()
 
     def _show_trouble(self, *_):
@@ -1249,27 +1262,40 @@ class VoicePage(Page):
             self.progress.setValue(round(fraction * 1000))
 
     # ---- lire un texte -------------------------------------------------
+    def _titles(self):
+        """Les textes posés sur la vidéo, dans l'ordre où ils s'affichent."""
+        texts = sorted(self.editor.project.texts, key=lambda t: t.start)
+        return [t.text for t in texts if voice.sentence(t.text)]
+
     def _speak(self):
         if self.job:
             self.cancelled = True
             return
         self._forget()
-        key, text, target = self.voices.currentData(), self.text.toPlainText().strip(), self.editor.project.voice_file()
-        self.kept = False
+        key, target = self.voices.currentData(), self.editor.project.voice_file()
+        self.kept, self.titles = False, self.what.group.checkedId() == 1
+        texts = self._titles() if self.titles else [
+            x for x in voice.split(self.text.toPlainText()) if voice.sentence(x)]
+        lines = [voice.sentence(x) for x in texts]
         self.progress.setRange(0, 0)
         self.progress.show()
-        self.note.setText("Ta voix lit le texte. Cela peut prendre quelques minutes. "
+        self.note.setText("La voix lit le texte. Cela peut prendre quelques minutes. "
                           "Tu peux continuer ton montage.")
 
         def work(task):
-            voice.speak(key, text, target, task.report, lambda: self.cancelled)
+            voice.speak(key, "\n".join(lines), target, task.report, lambda: self.cancelled)
+            spans = [(text, *span) for text, span in zip(texts, voice.moments(target, lines), strict=True)]
             if self.closed:  # le projet s'est fermé pendant les dernières secondes
                 target.unlink(missing_ok=True)
+            return spans
 
-        def done(_result):
-            self.sound = target
+        def done(spans):
+            self.sound, self.spans = target, spans
             self.progress.hide()
-            self.note.setText("C'est prêt. Écoute, puis ajoute à la tête de lecture.")
+            self.add.setToolTip("Poser chaque lecture sous son texte" if self.titles else
+                                "Ajouter à la tête de lecture")
+            self.note.setText("C'est prêt. Écoute, puis ajoute : chaque lecture ira sous son texte." if self.titles
+                              else "C'est prêt. Écoute, puis ajoute à la tête de lecture.")
         self._start("speak", work, done, self.note)
 
     def _listen(self):
@@ -1287,7 +1313,8 @@ class VoicePage(Page):
 
     def _add(self):
         self.player.stop()
-        if self.editor.add_voice(self.sound):
+        if self.editor.read_texts(self.sound, self.spans) if self.titles else self.editor.add_voice(
+                self.sound, self.spans if self.show_text.isChecked() else ()):
             self.kept = True
 
     # ---- créer une voix ------------------------------------------------

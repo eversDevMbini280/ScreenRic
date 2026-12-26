@@ -157,7 +157,7 @@ class Editor(Backdrop):
                 ("Texte", "text", "Ajouter un texte sur l'image", self.add_text),
                 ("Carton", "card", "Insérer un écran de texte entre deux passages", self.add_card),
                 ("Son", "music", "Ajouter une musique ou un son", self.add_music),
-                ("Voix", "mic", "Faire lire un texte par ta voix clonée", self.open_voice),
+                ("Voix off", "mic", "Faire lire un texte par une voix", self.open_voice),
                 ("Vidéo", "video", "Ajouter des vidéos ou des photos à la fin", self.add_video)):
             bar.addWidget(button(text, icon, "flat", tip, action))
         bar.addStretch()
@@ -774,17 +774,32 @@ class Editor(Backdrop):
             self._import(lambda: self.project.add_music(path, min(
                 self.player.position, max(0.0, self.project.duration - 1))))
 
-    def add_voice(self, path):
-        """Pose une voix clonée à la tête de lecture. Renvoie False si le son est illisible."""
+    def add_voice(self, path, spans=()):
+        """Pose une voix off à la tête de lecture, et ses phrases à l'écran : [(texte, début, fin)].
+        Renvoie False si le son est illisible."""
         count = len(self.project.music)
-        self._import(lambda: self.project.add_music(path, min(
-            self.player.position, max(0.0, self.project.duration - 1)), "mic"))
+        at = min(self.player.position, max(0.0, self.project.duration - 1))
+
+        def add():
+            self.project.add_music(path, at, "mic")
+            self.project.add_subtitles(at, spans)
+        self._import(add)
         if len(self.project.music) == count:
             return False
         self.timeline.select(("music", count))
         m = self.project.music[count]
         if m.length - m.duration > 0.3:
             self.say("La voix est plus longue que la fin de la vidéo : tu n'en entendras que le début.", 10)
+        return True
+
+    def read_texts(self, path, spans):
+        """Pose chaque lecture sous le texte qu'elle dit. Renvoie False si rien n'a pu être ajouté."""
+        missed = []
+        self._import(lambda: missed.append(self.project.read_texts(path, spans)))
+        if not missed or missed[0] == len(spans):
+            return False
+        if missed[0]:
+            self.say("La vidéo est trop courte, ou des textes ont changé : tous n'ont pas été lus.", 10)
         return True
 
     def add_video(self):

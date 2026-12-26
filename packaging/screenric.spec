@@ -25,6 +25,7 @@ a = Analysis(
     pathex=[str(root)],
     datas=[(str(root / "screenric" / "fonts"), "screenric/fonts"), (str(root / "screenric" / "ui" / "*.svg"), "screenric/ui"),
            (str(root / "screenric" / "engine" / "*"), "screenric/engine"),  # packaging/build-engine.sh avant
+           (str(root / "screenric" / "voices"), "screenric/voices"),
            (str(root / "LICENSE"), "."), *collect_data_files("soundcard"), *collect_data_files("imageio_ffmpeg")],
     hiddenimports=["soundcard"],
     excludes=["tkinter", "gi", "PIL"],
