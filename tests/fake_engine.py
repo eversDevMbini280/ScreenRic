@@ -6,6 +6,7 @@ import wave
 from pathlib import Path
 
 folder, options = Path(sys.argv[1]), dict(zip(sys.argv[2::2], sys.argv[3::2], strict=True))
+sys.stderr.reconfigure(encoding="utf-8")  # comme le vrai, même sous Windows
 text = sys.stdin.buffer.read().decode()
 said = Path(options["--ref-text"]).read_text(encoding="utf-8")
 (folder / "demande.json").write_text(json.dumps({"text": text, "said": said, **options}), encoding="utf-8")
