@@ -61,7 +61,7 @@ def voices():
     return [(key, name) for _, key, name in sorted(found, reverse=True)]
 
 
-def _sample(key):
+def sample_of(key):
     """(son, phrase) à imiter. Les voix prêtes sont livrées avec ScreenRic, dans le dossier voices."""
     if key in READY:
         return Path(__file__).parent / "voices" / f"{key}.wav", READY_SAID
@@ -114,7 +114,7 @@ def _cores():
 
 def speak(key, text, target, report=lambda _f: None, cancelled=lambda: False):
     """Fait lire `text` par une voix et écrit le son dans `target`."""
-    (sample, said), target = _sample(key), Path(target)
+    (sample, said), target = sample_of(key), Path(target)
     target.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="screenric-") as tmp:
         words, sound = Path(tmp) / "said.txt", Path(tmp) / "voice.wav"

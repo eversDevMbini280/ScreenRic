@@ -4,14 +4,14 @@ import tempfile
 from contextlib import suppress
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
-                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+                               QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import denoise, fonts, labels, styles, titles, transitions, voice
 from ..capture.sample import Microphone
@@ -1032,15 +1032,16 @@ SOUND_FILES = ("Sons et vidéos (*.wav *.mp3 *.ogg *.opus *.flac *.m4a *.aac *.m
 
 class VoicePage(Page):
     """Voix off : lit un texte, ou ceux de la vidéo, avec la voix de l'utilisateur ou une voix prête."""
-    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic")), 460
-    READ, CREATE = 0, 1
+    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic"), ("Mes voix", "speaker")), 460
+    READ, CREATE, MINE = 0, 1, 2
 
     def __init__(self, editor):
         super().__init__(editor)
         self.job = None  # création ou lecture en cours ; une seule à la fois
         self.cancelled = self.closed = False
-        self.sound, self.kept = None, False  # dernier son généré, et s'il a été ajouté à la vidéo
-        self.spans, self.titles = [], False  # quand chaque phrase y est dite, et si ce sont les textes de la vidéo
+        self.readings = {}  # (voix, textes de la vidéo ou non, textes) -> (son, quand chaque phrase y est dite)
+        self.asked = self.sound = None  # ce qui est demandé, et le son qui y répond s'il existe déjà
+        self.kept = set()  # les sons ajoutés à la vidéo
         self.sample = self.recorder = None
         self.folder = tempfile.TemporaryDirectory(prefix="screenric-", ignore_cleanup_errors=True)
         self.title.setText("Voix off")
@@ -1068,7 +1069,7 @@ class VoicePage(Page):
         row.addWidget(self.voices, 1)
         self.remove = QPushButton(theme.icon("trash"), "", accessibleName="Supprimer cette voix")
         self.remove.setToolTip("Supprimer cette voix")
-        self.remove.clicked.connect(self._remove)
+        self.remove.clicked.connect(lambda: self._remove(self.voices.currentData(), self.voices.currentText()))
         row.addWidget(self.remove)
         box.addLayout(row)
         self.what = Segments(("Mon texte", "Textes de la vidéo"))
@@ -1129,6 +1130,18 @@ class VoicePage(Page):
         box.addWidget(self.create)
         box.addStretch()
 
+        box = self.card()
+        self.mine_note = label("", "muted")
+        box.addWidget(self.mine_note)
+        self.mine = QVBoxLayout()  # une ligne par voix clonée, voir _list_mine
+        self.mine.setSpacing(6)
+        box.addLayout(self.mine)
+        self.rows, self.heard, self.listed = {}, None, None  # identifiant -> (ligne, écouter, utiliser, supprimer) ; voix écoutée ici
+        new = QPushButton(theme.icon("plus"), "Créer une voix")
+        new.clicked.connect(lambda: self.rail.set(self.CREATE))
+        box.addWidget(new)
+        box.addStretch()
+
         self.player = QMediaPlayer(self)
         self.player.setAudioOutput(QAudioOutput(self))
         self.player.playbackStateChanged.connect(self._heard)
@@ -1158,20 +1171,40 @@ class VoicePage(Page):
         self.closed = self.cancelled = True
         if self.recorder:
             self._record()
-        self._forget()
+        self._forget(*self.readings)
         self.folder.cleanup()
 
-    def _forget(self):
+    def _forget(self, *readings):
         self.player.stop()
         self.player.setSource(QUrl())
-        if self.sound and not self.kept:
-            with suppress(OSError):
-                self.sound.unlink(missing_ok=True)
-        self.sound = None
+        for asked in readings:
+            sound, _spans = self.readings.pop(asked)
+            if sound not in self.kept:
+                with suppress(OSError):
+                    sound.unlink(missing_ok=True)
+
+    def _texts(self):
+        if self.what.group.checkedId() == 1:
+            return tuple(self._titles())
+        return tuple(x for x in voice.split(self.text.toPlainText()) if voice.sentence(x))
+
+    def _follow_choice(self):
+        """Le son proposé est toujours celui de la voix et du texte choisis."""
+        asked = self.voices.currentData(), self.what.group.checkedId() == 1, self._texts()
+        if asked == self.asked:
+            return
+        self.asked = asked
+        self.player.stop()
+        if self.readings:
+            self.note.setText("Déjà lu avec cette voix : écoute, puis ajoute." if asked in self.readings else
+                              "Cette voix n'a pas encore lu ce texte : clique sur « Lire »." if asked[2] else "")
 
     def _update(self, *_):
         """Chaque bouton n'est actif que lorsqu'il sert."""
         busy, reading = bool(self.job), self.job == "speak"
+        if not reading:
+            self._follow_choice()
+        self.sound = self.readings[self.asked][0] if self.asked in self.readings else None
         titles = self.what.group.checkedId() == 1
         for w in (self.text, self.show_text):
             w.setVisible(not titles)
@@ -1189,8 +1222,15 @@ class VoicePage(Page):
         self.create.setEnabled(self.job == "create" or not busy and not early and bool(
             self.sample and not self.recorder and self.consent.isChecked()
             and self.name.text().strip() and self.said.toPlainText().strip()))
-        for w in (self.listen, self.add):
-            w.setEnabled(bool(self.sound) and not reading)
+        for w in (self.what, self.text):
+            w.setEnabled(not reading)
+        self.add.setEnabled(bool(self.sound) and not reading)
+        self.add.setToolTip("Poser chaque lecture sous son texte" if titles else "Ajouter à la tête de lecture")
+        self.listen.setEnabled(not reading and self.voices.count() > 0)
+        for _row, *buttons in self.rows.values():
+            for b in buttons:
+                b.setEnabled(not busy)
+        self._heard(self.player.playbackState())
         self.record.setEnabled(not busy)
         self.choose.setEnabled(not busy and not self.recorder)
         self.voices.setEnabled(not busy)
@@ -1202,11 +1242,46 @@ class VoicePage(Page):
         if self.job:
             return
         chosen, voices = chosen or self.voices.currentData(), voice.voices()
-        self.voices.clear()
-        for key, name in (*voices, *voice.READY.items()):
-            self.voices.addItem(name, key)
-        self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)))
+        with QSignalBlocker(self.voices):
+            self.voices.clear()
+            for key, name in (*voices, *voice.READY.items()):
+                self.voices.addItem(name, key)
+            self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)))
+        self._list_mine(voices)
         self._update()
+
+    def _list_mine(self, voices):
+        for row, *_buttons in self.rows.values():
+            row.hide()
+            row.deleteLater()
+        self.rows = {}
+        self.mine_note.setText("Tes voix clonées, gardées sur cet ordinateur." if voices else
+                               "Tu n'as pas encore de voix clonée.")
+        for key, name in voices:
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            title = QLabel(name, toolTip=name)
+            title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # un nom long ne pousse pas les boutons
+            listen = QPushButton(theme.icon("play"), "", accessibleName=f"Écouter {name}", toolTip="Écouter")
+            use = QPushButton("Utiliser", toolTip="Lire un texte avec cette voix")
+            remove = QPushButton(theme.icon("trash"), "", accessibleName=f"Supprimer {name}", toolTip="Supprimer")
+            listen.clicked.connect(lambda _=False, k=key: self._listen_mine(k))
+            use.clicked.connect(lambda _=False, k=key: self._use(k))
+            remove.clicked.connect(lambda _=False, k=key, n=name: self._remove(k, n))
+            line.setSpacing(4)
+            for b in (listen, remove):
+                b.setFixedWidth(38)
+                b.setStyleSheet("padding-left: 0; padding-right: 0;")
+            line.addWidget(title, 1)
+            for b in (listen, use, remove):
+                line.addWidget(b)
+            self.mine.addWidget(row)
+            self.rows[key] = row, listen, use, remove
+
+    def _use(self, key):
+        self.voices.setCurrentIndex(self.voices.findData(key))
+        self.rail.set(self.READ)
 
     def _show_trouble(self, *_):
         """Pendant que la voix s'installe, on prépare déjà son texte ou sa voix : seul « Lire » attend."""
@@ -1225,13 +1300,14 @@ class VoicePage(Page):
         self.installed.setVisible(possible and not work.error)
         self.retry.setVisible(possible and bool(work.error))
 
-    def _remove(self):
-        name = self.voices.currentText()
+    def _remove(self, key, name):
         if not confirm_delete(self, "Supprimer cette voix ?", f"« {name} » sera effacée de l'ordinateur. "
                                                               "Les sons déjà ajoutés à tes vidéos restent."):
             return
         try:
-            voice.delete(self.voices.currentData())
+            self.player.stop()
+            self.player.setSource(QUrl())  # Windows n'efface pas un fichier ouvert
+            voice.delete(key)
         except OSError as e:
             self.note.setText(f"Impossible de supprimer cette voix. {e.strerror or ''}")
         self.refresh()
@@ -1275,11 +1351,10 @@ class VoicePage(Page):
         if self.job:
             self.cancelled = True
             return
-        self._forget()
-        key, target = self.voices.currentData(), self.editor.project.voice_file()
-        self.kept, self.titles = False, self.what.group.checkedId() == 1
-        texts = self._titles() if self.titles else [
-            x for x in voice.split(self.text.toPlainText()) if voice.sentence(x)]
+        self._update()
+        asked, target = self.asked, self.editor.project.voice_file()
+        key, titles, texts = asked
+        self.player.stop()
         lines = [voice.sentence(x) for x in texts]
         self.progress.setRange(0, 0)
         self.progress.show()
@@ -1294,11 +1369,11 @@ class VoicePage(Page):
             return spans
 
         def done(spans):
-            self.sound, self.spans = target, spans
+            if asked in self.readings:  # relu : la nouvelle lecture remplace l'ancienne
+                self._forget(asked)
+            self.readings[asked] = target, spans
             self.progress.hide()
-            self.add.setToolTip("Poser chaque lecture sous son texte" if self.titles else
-                                "Ajouter à la tête de lecture")
-            self.note.setText("C'est prêt. Écoute, puis ajoute : chaque lecture ira sous son texte." if self.titles
+            self.note.setText("C'est prêt. Écoute, puis ajoute : chaque lecture ira sous son texte." if titles
                               else "C'est prêt. Écoute, puis ajoute à la tête de lecture.")
         self._start("speak", work, done, self.note)
 
@@ -1306,20 +1381,46 @@ class VoicePage(Page):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.stop()
             return
+        self._play(self.voices.currentData(), self.sound)
+
+    def _listen_mine(self, key):
+        again = self.heard == key
+        self.player.stop()
+        if not again:
+            self._play(key, listed=True)
+
+    def _play(self, key, sound=None, listed=False):
+        """Joue `sound`, ou sinon l'exemple de cette voix. `listed` : demandé depuis la liste."""
+        self.listed = key if listed else None
         self.editor.player.pause()
-        self.player.setSource(QUrl.fromLocalFile(str(self.sound)))
+        try:
+            sound = sound or voice.sample_of(key)[0]
+        except voice.VoiceError as e:
+            self.note.setText(str(e))
+            return
+        self.player.setSource(QUrl.fromLocalFile(str(sound)))
         self.player.play()
+
+    def _mark(self, key):
+        """Dans la liste, seule la voix écoutée montre « Arrêter »."""
+        self.heard = key
+        for k, (_row, listen, *_others) in self.rows.items():
+            listen.setIcon(theme.icon("stop" if k == key else "play"))
+            listen.setToolTip("Arrêter" if k == key else "Écouter")
 
     def _heard(self, state):
         playing = state == QMediaPlayer.PlayingState
+        self._mark(self.listed if playing else None)
         self.listen.setIcon(theme.icon("stop" if playing else "play"))
-        self.listen.setText("Arrêter" if playing else "Écouter")
+        self.listen.setText("Arrêter" if playing else "Écouter" if self.sound else "Écouter la voix")
+        self.listen.setToolTip("" if self.sound else "Entendre un exemple de cette voix")
 
     def _add(self):
         self.player.stop()
-        if self.editor.read_texts(self.sound, self.spans) if self.titles else self.editor.add_voice(
-                self.sound, self.spans if self.show_text.isChecked() else ()):
-            self.kept = True
+        (_key, titles, _texts), (sound, spans) = self.asked, self.readings[self.asked]
+        if self.editor.read_texts(sound, spans) if titles else self.editor.add_voice(
+                sound, spans if self.show_text.isChecked() else ()):
+            self.kept.add(sound)
 
     # ---- créer une voix ------------------------------------------------
     def _new_sample(self, path):

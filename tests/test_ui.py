@@ -977,6 +977,68 @@ def test_the_texts_of_the_video_are_read_by_a_ready_voice(editor, voices, engine
     assert editor.project.texts[1].duration == 0.5 and not editor.project.music
 
 
+def test_the_sound_follows_the_chosen_voice(editor, voices, engine):
+    def choose(key):
+        voices.voices.setCurrentIndex(voices.voices.findData(key))
+
+    def played():
+        voices.listen.click()
+        wait(lambda: voices.listen.text() == "Arrêter")
+        return voices.player.source().fileName()
+    choose("femme-claire")
+    assert voices.listen.text() == "Écouter la voix" and played() == "femme-claire.wav"  # avant tout calcul
+    choose("homme-clair")
+    assert voices.listen.text() == "Écouter la voix" and played() == "homme-clair.wav"
+    choose("femme-claire")
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.speak.click()
+    assert not voices.text.isEnabled()
+    wait(lambda: voices.sound)
+    assert played() == "001.wav"
+    choose("homme-grave")  # la voix de femme ne doit plus sortir
+    assert not voices.sound and not voices.add.isEnabled() and "pas encore lu" in voices.note.text()
+    assert played() == "homme-grave.wav"
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    assert played() == "002.wav"
+    choose("femme-claire")  # déjà lu : aucun nouveau calcul
+    assert voices.add.isEnabled() and "Déjà lu" in voices.note.text() and played() == "001.wav"
+    voices.text.setPlainText("Bonsoir.")
+    assert not voices.sound and not voices.add.isEnabled()
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.add.click()
+    assert editor.project.music[0].path == "voice/001.wav"
+    voices.speak.click()  # relire remplace la lecture, sauf si la vidéo s'en sert
+    wait(lambda: not voices.job)
+    assert played() == "003.wav"
+    voices.shutdown()
+    assert [f.name for f in sorted((editor.project.folder / "voice").iterdir())] == ["001.wav"]
+
+
+def test_the_cloned_voices_are_listed(voices, spoken, monkeypatch):
+    voices.rail.set(voices.MINE)
+    assert "pas encore" in voices.mine_note.text() and not voices.rows
+    first = voice.create("Une voix au nom vraiment très long pour cette petite liste", spoken, "Bonjour")
+    second = voice.create("Moi au calme", spoken, "Bonjour")
+    voices.refresh()
+    assert list(voices.rows) == [second, first]
+    row, listen, use, remove = voices.rows[first]
+    pause(50)
+    assert remove.mapTo(voices, remove.rect().topRight()).x() < voices.rail.x()
+    listen.click()
+    wait(lambda: listen.toolTip() == "Arrêter")
+    voices.rows[second][1].click()
+    wait(lambda: voices.rows[second][1].toolTip() == "Arrêter")
+    assert listen.toolTip() == "Écouter"
+    voices.rows[second][1].click()
+    assert voices.heard is None and voices.rows[second][1].toolTip() == "Écouter"
+    use.click()
+    assert voices.voices.currentData() == first and voices.rail.group.checkedId() == voices.READ
+    monkeypatch.setattr("screenric.ui.panels.confirm_delete", lambda *_: True)
+    remove.click()
+    assert list(voices.rows) == [second] and voices.voices.findData(first) < 0
+
+
 def test_subtitles_can_be_left_out(editor, voices, engine):
     voices.text.setPlainText("Bonjour à tous.")
     voices.show_text.setChecked(False)
@@ -1015,7 +1077,8 @@ def test_only_reading_waits_for_the_voice_to_be_installed(editor, voices, engine
     monkeypatch.setattr(denoise, "supported", lambda: True)
     voices.consent.setChecked(True)
     assert not voices.create.isEnabled()  # le nettoyeur arrive en premier
-    monkeypatch.setattr(denoise, "supported", lambda: False)
+    monkeypatch.setattr(denoise, "ready", lambda: True)
+    monkeypatch.setattr(voice, "_clean", lambda *_: None)
     voices.refresh()
     voices.create.click()
     wait(lambda: not voices.job)

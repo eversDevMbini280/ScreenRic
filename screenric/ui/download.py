@@ -28,7 +28,7 @@ class Downloads(QObject):
         if self.reply:
             return
         self.again.stop()
-        self.error = ""
+        self.percent, self.error = 0, ""
         self.queue = extras.missing()
         self.total = sum(e.megabytes for e in self.queue)
         self.before = 0
