@@ -1,6 +1,4 @@
 """Nettoyage de la voix. Le vrai programme n'est pas téléchargé ici : on vérifie tout ce qui l'entoure."""
-import hashlib
-
 import numpy as np
 import pytest
 
@@ -47,20 +45,6 @@ def test_a_broken_program_says_how_to_go_on(tmp_path, monkeypatch):
     with pytest.raises(denoise.Broken, match="Réduction du bruit"):
         denoise.clean(np.zeros((RATE, 1), np.int16), tmp_path / "out.raw")
     assert not list(tmp_path.iterdir())
-
-
-def test_only_the_expected_file_is_installed(tmp_path, monkeypatch):
-    file = tmp_path / "file"
-    file.write_bytes(b"programme")
-    monkeypatch.setattr(denoise, "system", lambda: "test")
-    monkeypatch.setitem(denoise.FILES, "test", ("x", "0" * 64, 1))
-    denoise.program().parent.mkdir(parents=True, exist_ok=True)
-    with pytest.raises(ValueError, match="pas le bon"):
-        denoise.install(file)
-    assert not denoise.ready()
-    monkeypatch.setitem(denoise.FILES, "test", ("x", hashlib.sha256(b"programme").hexdigest(), 1))
-    denoise.install(file)
-    assert denoise.ready() and not file.exists()
 
 
 def test_the_voice_is_cleaned_once_then_only_adjusted(project, cleaner):

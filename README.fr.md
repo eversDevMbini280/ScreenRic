@@ -22,14 +22,13 @@ nettoyer ton micro sans abîmer le reste.
 - **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
 - **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
 - **Ne garder que ta voix** : un bouton retire le ventilateur, la rue ou le clavier derrière toi, puis égalise le volume.
-  Le nettoyeur gratuit ([DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), 27 à 39 Mo) se télécharge une fois, puis marche sans internet.
 - **Habiller** : titres animés (27 animations), 44 styles de texte, 31 étiquettes prêtes, 14 bandeaux d’interview, dégradés, 110 polices libres (et les tiennes),
   contours, étiquettes, cartons, photos.
 - **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
 - **Travailler le son** : musique, volume et fondus tirés à la souris, micro et son du PC réglés à part.
 - **Suivre le rythme** : les temps de la musique sont trouvés tout seuls, et les coupes se calent dessus.
-- **Faire lire un texte par ta voix clonée**, avec [VoiceStudio](https://github.com/debpalash/VoiceStudio), un logiciel gratuit à installer à part (environ 10 Go,
-  pas sur Mac Intel). Son modèle de voix par défaut interdit l'usage commercial.
+- **Faire lire un texte par ta voix clonée**, sur ton ordinateur, sans autre logiciel ni compte. Au premier démarrage, ScreenRic
+  télécharge tout seul ce qu'il faut (environ 700 Mo, une seule fois). Le modèle de voix interdit l'usage commercial.
 - **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
 
 ![Accueil de ScreenRic](docs/home.png)

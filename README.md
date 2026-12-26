@@ -41,8 +41,7 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 
 - **Cut** with split, trim, delete, reorder and undo. Your original recording is never modified.
 - **Keep only your voice**: one switch removes the fan, the street and the keyboard behind you, then evens out
-  the volume. ScreenRic offers to download the free cleaner once (27 to 39 MB); it then works offline, on your
-  own computer. It cleans the microphone track; the computer's sound is left alone.
+  the volume. It cleans the microphone track; the computer's sound is left alone.
 - **Add titles** with 27 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own. Drag them anywhere on the video.
 - **Add** music, photos, title cards and other videos.
 - **Shape the sound** by dragging volume and fades straight on the timeline.
@@ -55,15 +54,16 @@ timeline like any other sound, with its own volume and fades.
 
 ![Typing a text for the cloned voice to read](docs/voice.png)
 
-This needs [VoiceStudio](https://github.com/debpalash/VoiceStudio), a free program you **install separately**
-and leave open while you use it. ScreenRic only talks to it on your own computer (`127.0.0.1:3900`).
+Everything is part of ScreenRic: there is no other program to install and no account. The voice stays on
+your computer.
 
-- **It is heavy:** allow about 10 GB of disk. It works without a graphics card, but slowly: in our test on
-  4 processor cores, each second of speech took about 10 seconds to make.
-- **On an Intel Mac** VoiceStudio has no local engine, so this feature does not work there.
-- **Licences:** VoiceStudio is AGPL-3.0. Its default voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
-  has separate terms: its weights are CC BY-NC, so **no commercial use**, and its audio tokenizer follows
-  the Boson Higgs Audio 2 and Meta Llama 3 licences. VoiceStudio asks you to accept them.
+- **At the first start**, ScreenRic downloads the voice model and the voice cleaner by itself (about 700 MB,
+  once). You can record and edit meanwhile. After that it works offline.
+- **It works without a graphics card.** In our test on 4 processor cores, each second of speech took about
+  5 seconds to make.
+- **No commercial use of the cloned voice:** the voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
+  is under CC BY-NC, and its audio part follows the Boson Higgs Audio 2 and Meta Llama 3 licences. This does
+  not concern the rest of ScreenRic.
 - Only clone your own voice, or the voice of someone who agreed.
 
 ### Cut to the beat
@@ -206,4 +206,4 @@ Developed by **MUPUNU InformatiX**, with help from [Claude](https://claude.com/c
 assistant. The code is under the [MIT licence](LICENSE). The bundled fonts keep
 their own free licences, stored next to them in [screenric/fonts](screenric/fonts). The voice cleaner is
 [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache-2.0), downloaded from its own page
-when you ask for it.
+at the first start. The cloned voice uses [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) (MIT).

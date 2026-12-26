@@ -25,13 +25,20 @@ pip install -e ".[dev]"
 python -m screenric
 ```
 
+The cloned voice also needs its engine, built once with git, cmake and a C++ compiler (on Windows, from Git Bash):
+
+```bash
+packaging/build-engine.sh
+```
+
 ## Test
 
 ```bash
 python -m pytest
 ```
 
-The tests create their own videos. They never record your screen or your microphone.
+The tests create their own videos. They never record your screen or your microphone. They use a fake voice
+engine; `python packaging/try-voice.py some-folder` tries the real one.
 
 ## Reporting a test on Windows or macOS
 
@@ -44,8 +51,9 @@ got, and any message printed by `python -m screenric`.
 |---|---|
 | `screenric/project.py` | The edit: clips, titles, sounds, undo |
 | `screenric/audio.py`, `beats.py` | Voice clean-up, mixing, beat detection |
-| `screenric/denoise.py` | Keeps only the voice, through DeepFilterNet, downloaded on demand |
-| `screenric/voice.py` | Cloned voice, through a separately installed VoiceStudio |
+| `screenric/denoise.py` | Keeps only the voice, through DeepFilterNet |
+| `screenric/voice.py` | Cloned voice, through the engine in `screenric/engine` |
+| `screenric/extras.py`, `ui/download.py` | The big files ScreenRic downloads by itself at the first start |
 | `screenric/titles.py`, `transitions.py` | Title animations and transitions, for preview and export |
 | `screenric/export.py` | The final MP4 |
 | `screenric/capture/linux.py` | Recording through the desktop portal, PipeWire and GStreamer |

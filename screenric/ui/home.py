@@ -249,6 +249,10 @@ class Home(Backdrop):
         self.update_button = button("Mettre à jour", None, None, clicked=self.update_clicked.emit)
         self.update_button.hide()
         head.addWidget(self.update_button)
+        self.installing = label("", "muted")
+        self.installing.setWordWrap(False)
+        self.installing.hide()
+        head.addWidget(self.installing)
         head.addWidget(self.remove)
         head.addWidget(self.open)
         column.addLayout(head)
@@ -293,6 +297,11 @@ class Home(Backdrop):
         for w in (self.list, self.open, self.remove):
             w.setEnabled(idle)
         self.update_button.setEnabled(idle and not self.updating)
+
+    def show_installing(self, text, tip):
+        self.installing.setText(text)
+        self.installing.setToolTip(tip)
+        self.installing.setVisible(bool(text))
 
     updating = False
 

@@ -5,6 +5,7 @@ import sys
 
 def self_test(folder):
     import json
+    import subprocess
     import traceback
     from pathlib import Path
 
@@ -17,7 +18,7 @@ def self_test(folder):
     sys.excepthook = lambda *e: (traceback.print_exception(*e, file=log), app.exit(1))
     app = QApplication(sys.argv[:1])
 
-    from screenric import capture, ffmpeg, titles
+    from screenric import capture, ffmpeg, titles, voice
     from screenric.export import export
     from screenric.project import Project, Text
     from screenric.ui import theme
@@ -27,6 +28,9 @@ def self_test(folder):
     app.setStyleSheet(theme.QSS)
     app.setQuitOnLastWindowClosed(False)
     print("ffmpeg", ffmpeg.exe(), file=log)
+    said = subprocess.run([str(voice.engine())], capture_output=True, stdin=subprocess.DEVNULL, check=False).stderr
+    print("moteur de voix", said.splitlines()[:1], file=log)
+    assert b"Usage" in said
     window = MainWindow()
     window.show()
     work = folder / "video"

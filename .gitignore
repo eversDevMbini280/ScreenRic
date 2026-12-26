@@ -10,3 +10,4 @@ dist/
 .specify/*
 !.specify/memory/
 .specify/memory/.*
+screenric/engine/

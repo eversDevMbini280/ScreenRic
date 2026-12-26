@@ -47,6 +47,7 @@ def main():
     splash.done.connect(window.show)
     splash.play()
     window.updater.check()
+    window.downloads.start()  # seulement ce qui manque, au premier démarrage
     return app.exec()
 
 

@@ -1,6 +1,5 @@
-"""Ne garder que la voix, avec DeepFilterNet (MIT ou Apache-2.0) : un petit programme téléchargé
-une seule fois, qui travaille ensuite sur l'ordinateur, sans réseau. Aucune dépendance à Qt."""
-import hashlib
+"""Ne garder que la voix, avec DeepFilterNet (MIT ou Apache-2.0) : un petit programme installé au premier
+démarrage (voir extras.py), qui travaille ensuite sur l'ordinateur, sans réseau. Aucune dépendance à Qt."""
 import os
 import platform
 import subprocess
@@ -12,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .extras import Extra
 from .ffmpeg import FLAGS
 
 RATE = 48000
@@ -53,36 +53,19 @@ def supported():
     return system() in FILES
 
 
-def address():
-    return RELEASE + FILES[system()][0]
-
-
-def megabytes():
-    return FILES[system()][2]
+def extra():
+    """Ce qu'il faut télécharger pour cet ordinateur."""
+    end, sha256, megabytes = FILES[system()]
+    name = f"deep-filter-{VERSION}" + (".exe" if sys.platform == "win32" else "")
+    return Extra(name, RELEASE + end, sha256, megabytes)
 
 
 def program():
-    """Où il est rangé, à côté des autres données de l'utilisateur."""
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "ScreenRic-outils" / (f"deep-filter-{VERSION}" + (".exe" if sys.platform == "win32" else ""))
+    return extra().path
 
 
 def ready():
     return supported() and program().exists()
-
-
-def install(file):
-    """Range le programme téléchargé, seulement si c'est exactement celui qu'on attend."""
-    file = Path(file)
-    if hashlib.sha256(file.read_bytes()).hexdigest() != FILES[system()][1]:
-        raise ValueError("Le fichier reçu n'est pas le bon. Rien n'a été installé.")
-    file.chmod(0o755)
-    os.replace(file, program())
 
 
 def _run(samples, folder, cancelled):

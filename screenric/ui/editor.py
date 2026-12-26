@@ -14,8 +14,7 @@ from ..export import FORMATS, Cancelled, export
 from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
-from . import theme
-from .download import CleanerDownload
+from . import download, theme
 from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
 from .panels import CalmSlider, CutPage, SoundPage, TextPage, VoicePage, label
 from .preview import Player, Preview
@@ -252,37 +251,28 @@ class Editor(Backdrop):
         return panel
 
     def _cleaner(self):
-        """Proposé tant que le programme qui ne garde que la voix n'est pas là."""
+        """Le programme qui ne garde que la voix s'installe tout seul : on dit où il en est."""
         self.cleaner_box = QWidget()
         box = QVBoxLayout(self.cleaner_box)
         box.setContentsMargins(0, 4, 0, 0)
         self.cleaner_note = label("", "muted")
         box.addWidget(self.cleaner_note)
-        self.cleaner_button = QPushButton("Installer le nettoyeur")
-        self.cleaner_button.clicked.connect(self._get_cleaner)
+        self.cleaner_button = QPushButton("Réessayer")
         box.addWidget(self.cleaner_button)
-        self.cleaner_bar = QProgressBar(textVisible=False, visible=False)
-        box.addWidget(self.cleaner_bar)
-        self.download = CleanerDownload(self)
-        self.download.progress.connect(self.cleaner_bar.setValue)
-        self.download.ready.connect(self._cleaner_ready)
-        self.download.failed.connect(self._cleaner_failed)
+        self.cleaned = denoise.ready()
+        self.downloads = download.shared()
+        self.cleaner_button.clicked.connect(self.downloads.start)
+        self.cleaner_button.clicked.connect(self._show_voice)
+        self.downloads.ready.connect(self._cleaner_ready)
+        self.downloads.failed.connect(self._show_voice)
         return self.cleaner_box
-
-    def _get_cleaner(self):
-        self.cleaner_button.hide()
-        self.cleaner_bar.setValue(0)
-        self.cleaner_bar.show()
-        self.download.start()
 
     def _cleaner_ready(self):
         self._show_voice()
-        self._voice_changed()
-
-    def _cleaner_failed(self, message):
-        self.cleaner_note.setText(message)
-        self.cleaner_bar.hide()
-        self.cleaner_button.show()
+        if denoise.ready() and not self.cleaned:
+            self.cleaned = True
+            if self.project.voice["enabled"]:
+                self._voice_changed()
 
     def _show_voice(self):
         """Réglages de la voix, visibles seulement quand ils servent."""
@@ -290,9 +280,10 @@ class Editor(Backdrop):
         for r in self.voice_rows:
             r.setVisible(on)
         missing = denoise.supported() and not denoise.ready()
-        if missing and not self.download.reply:
-            self.cleaner_note.setText("Pour n'entendre que ta voix, installe le nettoyeur gratuit DeepFilterNet "
-                                      f"({denoise.megabytes()} Mo, une seule fois).")
+        if missing:
+            self.cleaner_note.setText(self.downloads.error or "Le nettoyeur de voix s'installe. En attendant, un "
+                                                              "réglage plus simple est utilisé.")
+            self.cleaner_button.setVisible(bool(self.downloads.error))
         self.cleaner_box.setVisible(on and missing)
 
     def _resize_panel(self, width):
@@ -337,7 +328,6 @@ class Editor(Backdrop):
                 str(self.project.folder / "cover.jpg"))
         self.voice_timer.stop()
         self.pages["voice"].shutdown()
-        self.download.stop()
         self.player.close()
         self.save()
         if shutil.disk_usage(self.project.folder).free < 10e9:

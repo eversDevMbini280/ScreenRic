@@ -27,7 +27,7 @@ screenric = "screenric.__main__:main"
 packages = ["screenric", "screenric.capture", "screenric.ui"]
 
 [tool.setuptools.package-data]
-"screenric" = ["fonts/*"]
+"screenric" = ["fonts/*", "engine/*"]
 "screenric.ui" = ["*.svg"]
 
 [tool.pytest.ini_options]

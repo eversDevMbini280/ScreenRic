@@ -5,7 +5,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QLinearGradient, QPainter,
+from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDi
 from .. import fonts, labels, styles, titles, transitions, voice
 from ..capture.sample import Microphone
 from ..project import Text
-from . import theme
-from .glass import Select, tell
-from .tasks import Task, run
+from . import download, theme
+from .glass import Select, confirm_delete, tell
+from .tasks import Task
 
 COLORS = ("#FFFFFF", "#000000", "#E3171B", "#FF8A3D", "#FFD43B", "#37D67A", "#2EC4F0", "#3D6BFF",
           "#8A6CFF", "#FF5FA8")
@@ -1031,13 +1031,12 @@ SOUND_FILES = ("Sons et vidéos (*.wav *.mp3 *.ogg *.opus *.flac *.m4a *.aac *.m
 
 
 class VoicePage(Page):
-    """Voix clonée : VoiceStudio, installé à part, lit un texte avec la voix de l'utilisateur."""
+    """Voix clonée : lit un texte avec la voix de l'utilisateur."""
     MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic")), 460
     READ, CREATE = 0, 1
 
     def __init__(self, editor):
         super().__init__(editor)
-        self.studio = voice.VoiceStudio()
         self.job = None  # création ou lecture en cours ; une seule à la fois
         self.cancelled = self.closed = False
         self.sound, self.kept = None, False  # dernier son généré, et s'il a été ajouté à la vidéo
@@ -1050,22 +1049,28 @@ class VoicePage(Page):
         box.setContentsMargins(2, 6, 10, 6)
         self.trouble_text = QLabel(wordWrap=True)
         box.addWidget(self.trouble_text)
-        self.heavy = label("C'est un logiciel gratuit à installer à part. Il est lourd : environ 10 Go.",
-                           "muted")
-        box.addWidget(self.heavy)
-        self.download = QPushButton("Télécharger VoiceStudio")
-        self.download.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(voice.DOWNLOAD)))
-        box.addWidget(self.download)
+        self.installed = QProgressBar(textVisible=False)
+        box.addWidget(self.installed)
         self.retry = QPushButton("Réessayer")
-        self.retry.clicked.connect(self.refresh)
         box.addWidget(self.retry)
+        self.downloads = download.shared()
+        self.retry.clicked.connect(self.downloads.start)
+        self.retry.clicked.connect(self._show_trouble)
+        for signal in (self.downloads.progress, self.downloads.ready, self.downloads.failed):
+            signal.connect(self._show_trouble)
         box.addStretch()
         self.column.addWidget(self.trouble, 1)
         self.column.addWidget(self.stack, 1)
 
         box = self.card()
         self.voices = Select("Voix")
-        box.addWidget(self.voices)
+        row = QHBoxLayout()
+        row.addWidget(self.voices, 1)
+        self.remove = QPushButton(theme.icon("trash"), "", accessibleName="Supprimer cette voix")
+        self.remove.setToolTip("Supprimer cette voix")
+        self.remove.clicked.connect(self._remove)
+        row.addWidget(self.remove)
+        box.addLayout(row)
         self.text = QPlainTextEdit(placeholderText="Écris ici ce que ta voix doit dire.",
                                    accessibleName="Texte à lire", tabChangesFocus=True)
         self.text.setFixedHeight(84)  # les boutons restent visibles sans défiler
@@ -1087,7 +1092,7 @@ class VoicePage(Page):
         box.addLayout(row)
         self.note = label("", "muted")
         box.addWidget(self.note)
-        box.addWidget(label("Le modèle de voix fourni avec VoiceStudio interdit l'usage commercial.", "muted"))
+        box.addWidget(label("Le modèle de voix interdit l'usage commercial.", "muted"))
         box.addStretch()
 
         box = self.card()
@@ -1170,47 +1175,49 @@ class VoicePage(Page):
             w.setEnabled(bool(self.sound) and not reading)
         self.record.setEnabled(not busy)
         self.choose.setEnabled(not busy and not self.recorder)
-        self.voices.setEnabled(not busy and self.voices.count() > 0)
+        for w in (self.voices, self.remove):
+            w.setEnabled(not busy and self.voices.count() > 0)
 
     def refresh(self, chosen=None):
-        """Cherche VoiceStudio et ses voix, sans bloquer la fenêtre."""
-        if self.job:  # VoiceStudio travaille déjà pour nous
+        """Relit les voix rangées sur l'ordinateur."""
+        self._show_trouble()
+        if self.job:
             return
-        chosen = chosen or self.voices.currentData()
-        self.retry.setEnabled(False)
-        self.lookup = lookup = object()  # une réponse plus ancienne, arrivée en retard, ne compte plus
+        chosen, voices = chosen or self.voices.currentData(), voice.voices()
+        self.voices.clear()
+        for key, name in voices:
+            self.voices.addItem(name, key)
+        self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)) if voices else -1)
+        if not voices:
+            self.note.setText("Commence par « Créer ma voix ».")
+        self._update()
 
-        def look(_task):
-            self.studio.check()
-            return self.studio.voices()
+    def _show_trouble(self, *_):
+        """La page attend que la voix soit installée, et dit où cela en est."""
+        ready, work = voice.ready(), self.downloads
+        self.trouble.setVisible(not ready)
+        self.stack.setVisible(ready)
+        self.rail.setEnabled(ready)
+        if ready:
+            return
+        possible = voice.engine().exists()
+        self.trouble_text.setText(
+            "Il manque une partie de ScreenRic. Installe-le de nouveau." if not possible else
+            work.error or "La voix s'installe toute seule, une seule fois. Tu peux continuer ton montage.")
+        self.installed.setValue(work.percent)
+        self.installed.setVisible(possible and not work.error)
+        self.retry.setVisible(possible and bool(work.error))
 
-        def done(voices):
-            if self.closed or self.lookup is not lookup:
-                return
-            self._show_trouble(None)
-            self.voices.clear()
-            for key, name in voices:
-                self.voices.addItem(name, key)
-            self.voices.setCurrentIndex(max(0, self.voices.findData(chosen)) if voices else -1)
-            if not voices:
-                self.note.setText("Commence par « Créer ma voix ».")
-            self._update()
-
-        def failed(error):
-            if not self.closed and self.lookup is lookup:
-                self._show_trouble(error)
-        run(look, done, failed)
-
-    def _show_trouble(self, error):
-        self.retry.setEnabled(True)
-        self.trouble.setVisible(bool(error))
-        self.stack.setVisible(not error)
-        self.rail.setEnabled(not error)
-        if error:
-            absent = isinstance(error, voice.Absent)
-            self.trouble_text.setText(str(error))
-            self.heavy.setVisible(absent)
-            self.download.setVisible(absent)
+    def _remove(self):
+        name = self.voices.currentText()
+        if not confirm_delete(self, "Supprimer cette voix ?", f"« {name} » sera effacée de l'ordinateur. "
+                                                              "Les sons déjà ajoutés à tes vidéos restent."):
+            return
+        try:
+            voice.delete(self.voices.currentData())
+        except OSError as e:
+            self.note.setText(f"Impossible de supprimer cette voix. {e.strerror or ''}")
+        self.refresh()
 
     def _start(self, job, work, done, note):
         """Lance un travail annulable. `note` : l'étiquette où dire comment il finit."""
@@ -1230,8 +1237,6 @@ class VoicePage(Page):
                 return
             self.progress.hide()
             note.setText("Annulé." if isinstance(error, voice.Cancelled) else str(error))
-            if isinstance(error, voice.Absent):
-                self._show_trouble(error)
             self._update()
         task.progress.connect(self._advance)
         task.done.connect(finish)
@@ -1253,20 +1258,18 @@ class VoicePage(Page):
         self.kept = False
         self.progress.setRange(0, 0)
         self.progress.show()
-        self.note.setText("Ta voix lit le texte. Sans carte graphique, cela peut prendre plusieurs minutes. "
+        self.note.setText("Ta voix lit le texte. Cela peut prendre quelques minutes. "
                           "Tu peux continuer ton montage.")
 
         def work(task):
-            complete = self.studio.speak(key, text, target, task.report, lambda: self.cancelled)
+            voice.speak(key, text, target, task.report, lambda: self.cancelled)
             if self.closed:  # le projet s'est fermé pendant les dernières secondes
                 target.unlink(missing_ok=True)
-            return complete
 
-        def done(complete):
+        def done(_result):
             self.sound = target
             self.progress.hide()
-            self.note.setText("C'est prêt. Écoute, puis ajoute à la tête de lecture." if complete else
-                              "Attention : une phrase a été sautée. Écoute bien, ou recommence.")
+            self.note.setText("C'est prêt. Écoute, puis ajoute à la tête de lecture.")
         self._start("speak", work, done, self.note)
 
     def _listen(self):
@@ -1349,5 +1352,5 @@ class VoicePage(Page):
             self.note.setText("Ta voix est créée. Écris un texte.")
             self.rail.set(self.READ)
             self.refresh(key)
-        self._start("create", lambda _t: self.studio.create(name, sample, said, lambda: self.cancelled), done,
+        self._start("create", lambda _t: voice.create(name, sample, said, lambda: self.cancelled), done,
                     self.sample_note)

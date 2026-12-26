@@ -16,7 +16,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y python3-pyside6.qtgui python3-pyside6.qtsvg python3-pyside6.qtwidgets
+      - run: apt-get update && apt-get install -y git ca-certificates cmake g++ python3-pyside6.qtgui python3-pyside6.qtsvg python3-pyside6.qtwidgets
       - run: packaging/build-deb.sh
       - name: Sign the package
         run: apt-get install -y gnupg && packaging/sign-deb.sh dist/ScreenRic-Ubuntu.deb
@@ -73,6 +73,9 @@ jobs:
           python-version: "3.12"
       - run: pip install . pyinstaller pillow
       - run: python packaging/icon.py
+      - name: Build the voice engine
+        shell: bash
+        run: packaging/build-engine.sh
       - run: pyinstaller --noconfirm packaging/screenric.spec
       - name: Sign the app
         shell: pwsh

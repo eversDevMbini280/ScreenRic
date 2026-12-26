@@ -9,6 +9,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "${1:-}" == "--remove" ]]; then
   rm -rf "$app" "$entry"
+  # Tes voix clonées restent dans ScreenRic-outils/voix ; les gros fichiers téléchargés partent.
+  tools="${XDG_DATA_HOME:-$HOME/.local/share}/ScreenRic-outils"
+  rm -f "$tools"/omnivoice-*.gguf* "$tools"/deep-filter-* "$tools/lock"
   echo "ScreenRic est désinstallé."
   exit 0
 fi
@@ -18,9 +21,17 @@ python=/usr/bin/python3
 if ! "$python" -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None)
 import sys; sys.exit(not all(map(Gst.ElementFactory.find, ("pipewiresrc", "openh264enc", "pulsesrc", "opusenc", "matroskamux"))))' 2>/dev/null; then
   echo "Il manque des composants. Sous Ubuntu ou Debian :"
-  echo "  sudo apt install python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly"
+  echo "  sudo apt install git cmake g++ python3-gi python3-venv gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly"
   exit 1
 fi
+
+if ! { command -v git && command -v cmake && command -v g++; } >/dev/null; then
+  echo "Il manque de quoi construire le moteur de voix. Sous Ubuntu ou Debian :"
+  echo "  sudo apt install git cmake g++"
+  exit 1
+fi
+echo "Construction du moteur de voix, quelques minutes la première fois…"
+"$here/packaging/build-engine.sh"
 
 mkdir -p "$app" "$(dirname "$entry")"
 if command -v uv >/dev/null; then
@@ -71,4 +82,6 @@ Categories=AudioVideo;Recorder;
 Keywords=écran;capture;vidéo;screen;record;
 StartupWMClass=screenric
 DESKTOP
+# Le nettoyeur de voix et le modèle de la voix clonée. Sans internet, ScreenRic les prendra à son démarrage.
+"$app/venv/bin/python" -s -m screenric.ui.download || true
 echo "ScreenRic est installé. Cherche « ScreenRic » dans tes applications."

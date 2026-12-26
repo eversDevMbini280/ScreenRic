@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
 
 from .. import capture, updates
 from ..project import Project
-from . import theme
+from . import download, theme
 from .editor import Editor
 from .floating import ControlBar, WebcamBubble
 from .glass import confirm_delete, tell
@@ -47,6 +47,10 @@ class MainWindow(QMainWindow):
             f"Téléchargement {n} %" if n >= 0 else "Mise à jour…", busy=True))
         self.updater.ready.connect(self._update_ready)
         self.updater.failed.connect(self._update_failed)
+        self.downloads = download.shared()
+        self.downloads.progress.connect(self._show_downloads)
+        self.downloads.ready.connect(self._show_downloads)
+        self.downloads.failed.connect(self._show_downloads)
         QShortcut(QKeySequence(Qt.Key_F11), self, activated=self.toggle_fullscreen)
         QShortcut(QKeySequence(Qt.Key_Escape), self,
                   activated=lambda: self.isFullScreen() and self.toggle_fullscreen())
@@ -64,6 +68,13 @@ class MainWindow(QMainWindow):
             self.showNormal()
 
     was_maximized = False
+
+    def _show_downloads(self, *_):
+        """Le premier démarrage installe la voix : on le dit, sans gêner."""
+        work = self.downloads
+        self.home.show_installing("Installation de la voix en pause" if work.error else
+                                  f"Installation de la voix… {work.percent} %" if work.percent < 100 else "",
+                                  work.error or "Une seule fois. Tu peux déjà enregistrer et monter.")
 
     # ---- mise à jour ---------------------------------------------------
     def _update_found(self, version):
@@ -288,5 +299,6 @@ class MainWindow(QMainWindow):
             self.showMinimized()
             return
         self.close_editor()
+        self.downloads.stop()
         e.accept()
         QApplication.quit()

@@ -36,6 +36,7 @@ jobs:
           python-version: "3.12"
       - run: pip install . pyinstaller pillow
       - run: python packaging/icon.py
+      - run: packaging/build-engine.sh
       - run: pyinstaller --noconfirm packaging/screenric.spec
       - name: Sign the app
         run: packaging/sign-mac.sh dist/ScreenRic.app

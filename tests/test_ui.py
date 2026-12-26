@@ -1,18 +1,15 @@
 """Parcours complet dans l'éditeur, sans écran."""
-import hashlib
-import threading
 import time
-from http.server import BaseHTTPRequestHandler
 
 import pytest
-from conftest import LocalServer
 from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from screenric import denoise
+from screenric import denoise, extras, voice
 from screenric.ui import theme
 from screenric.ui.editor import Editor, ExportDialog
+from screenric.ui.main import MainWindow
 
 
 def pause(ms):
@@ -96,47 +93,24 @@ def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     assert target.exists(), dialog.info.text()
 
 
-@pytest.fixture
-def shop(monkeypatch):
-    """Un petit serveur local à la place de GitHub, qui donne le nettoyeur de voix."""
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200)
-            self.send_header("Content-Length", "9")
-            self.end_headers()
-            self.wfile.write(b"programme")
-
-        def log_message(self, *_):
-            pass
-    server = LocalServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setattr(denoise, "address", lambda: f"http://127.0.0.1:{server.server_port}/x")
-    monkeypatch.setattr(denoise, "system", lambda: "test")
-    monkeypatch.setitem(denoise.FILES, "test", ("x", hashlib.sha256(b"programme").hexdigest(), 36))
-    yield monkeypatch
-    server.shutdown()
-    server.server_close()
-
-
-def test_the_voice_cleaner_is_offered_then_used(editor, shop, tmp_path):
-    shop.setattr(denoise, "_run", lambda samples, *_: samples // 2)
+def test_the_voice_cleaner_installs_itself_then_is_used(editor, monkeypatch, shop, tmp_path):
+    monkeypatch.setattr(denoise, "extra", lambda: shop.extras[0])
+    monkeypatch.setattr(denoise, "supported", lambda: True)
+    monkeypatch.setattr(denoise, "_run", lambda samples, *_: samples // 2)
     assert editor.cleaner_box.isHidden()
     editor.voice_box.setChecked(True)
-    assert not editor.cleaner_box.isHidden() and "36 Mo" in editor.cleaner_note.text()
+    assert not editor.cleaner_box.isHidden() and "s'installe" in editor.cleaner_note.text()
+    assert editor.cleaner_button.isHidden()
     wait(lambda: any(tmp_path.glob("cache/s_*_voice_*.raw")) and not editor.preparing)
+    good, shop.files["un"] = shop.files["un"], b"autre"
+    editor.downloads.start()
+    wait(lambda: "pas le bon" in editor.cleaner_note.text())
+    shop.files["un"] = good
     editor.cleaner_button.click()
     wait(lambda: editor.cleaner_box.isHidden())
     wait(lambda: len(list(tmp_path.glob("cache/s_*_clean.raw"))) == 2 and not editor.preparing)
+    editor.downloads.stop()
     assert editor.status.text() == ""
-
-
-def test_a_wrong_cleaner_is_refused(editor, shop):
-    shop.setitem(denoise.FILES, "test", ("x", "0" * 64, 36))
-    editor.voice_box.setChecked(True)
-    editor.cleaner_button.click()
-    wait(lambda: "pas le bon" in editor.cleaner_note.text())
-    assert not denoise.program().exists() and not list(denoise.program().parent.iterdir())
-    assert not editor.cleaner_button.isHidden()  # on peut réessayer
 
 
 def test_keyboard_reaches_the_focused_control(editor):
@@ -855,13 +829,10 @@ def test_banner_thumbnails_play_by_themselves(editor):
 
 
 @pytest.fixture
-def voices(editor, studio):
-    """La page de la voix, reliée au faux VoiceStudio."""
-    page = editor.pages["voice"]
-    page.studio.port = studio.server_port
+def voices(editor, engine):
+    """La page de la voix, avec le faux moteur."""
     editor.open_voice()
-    wait(lambda: page.retry.isEnabled())
-    return page
+    return editor.pages["voice"]
 
 
 def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeypatch):
@@ -889,7 +860,6 @@ def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeyp
     wait(lambda: m.key in editor.player.tracks and not editor.preparing)
     editor.undo()
     editor.open_voice()
-    wait(lambda: voices.retry.isEnabled())
     voices.speak.click()
     wait(lambda: voices.sound and not voices.job)
     assert voices.sound.name == "002.wav"  # le premier son sert encore à « Rétablir »
@@ -897,38 +867,59 @@ def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeyp
     assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["001.wav"]
 
 
-def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, studio):
-    studio.profiles.insert(0, {"id": "a", "name": "Moi"})
+def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, engine, spoken):
+    voice.create("Moi", spoken, "Bonjour")
     voices.refresh()
-    wait(lambda: voices.voices.count() == 1)
     voices.text.setPlainText("Bonjour")
-    studio.go.clear()
+    engine.wait()
     voices.speak.click()
-    wait(lambda: any(path == "/generate" for _, path, _ in studio.asked))
+    wait(engine.asked)
     assert voices.speak.text() == "Annuler" and voices.progress.isVisible()
     editor.split()  # le montage continue pendant ce temps
     editor.open_voice()
     voices.speak.click()
     wait(lambda: not voices.job, 5)
     assert voices.note.text() == "Annulé." and not voices.sound and not voices.progress.isVisible()
-    assert studio.left.wait(5)
 
 
-def test_absent_voicestudio_offers_the_download(editor, voices, studio, monkeypatch):
-    from screenric import voice
-    opened = []
-    monkeypatch.setattr("screenric.ui.panels.QDesktopServices.openUrl", lambda u: opened.append(u.toString()))
-    monkeypatch.setattr(voices.studio, "check", lambda: (_ for _ in ()).throw(voice.Absent("pas ouvert")))
-    voices.refresh()
-    wait(lambda: voices.trouble.isVisible())
-    assert not voices.stack.isVisible() and voices.heavy.isVisible()
-    voices.download.click()
-    assert opened == [voice.DOWNLOAD]
-    monkeypatch.undo()
+def test_the_page_waits_for_the_voice_to_be_installed(editor, voices, engine, shop, monkeypatch):
+    monkeypatch.setattr(extras, "MODEL", shop.extras[0])
+    editor.open_voice()
+    assert voices.trouble.isVisible() and voices.installed.isVisible() and not voices.stack.isVisible()
+    good, shop.files["un"] = shop.files["un"], b"autre"
+    voices.downloads.start()
+    wait(voices.retry.isVisible)
+    assert "pas le bon" in voices.trouble_text.text()
+    shop.files["un"] = good
     voices.retry.click()
-    wait(lambda: voices.stack.isVisible())
+    wait(voices.stack.isVisible)
+    voices.downloads.stop()
     voices.leave()
     assert editor.stack.currentIndex() == 0
+
+
+def test_a_voice_can_be_deleted(voices, spoken, monkeypatch):
+    voice.create("Moi", spoken, "Bonjour")
+    voices.refresh()
+    answers = [False, True]
+    monkeypatch.setattr("screenric.ui.panels.confirm_delete", lambda *_: answers.pop(0))
+    voices.remove.click()
+    assert voices.voices.count() == 1
+    voices.remove.click()
+    assert voices.voices.count() == 0 and not voices.remove.isEnabled() and not voice.voices()
+
+
+def test_the_home_page_says_the_voice_is_being_installed(monkeypatch, shop):
+    monkeypatch.setattr("screenric.ui.home.library", lambda: extras.folder() / "videos")
+    window = MainWindow()
+    assert window.home.installing.isHidden()
+    window.downloads.error = "Pas d'internet"
+    window.downloads.failed.emit("Pas d'internet")
+    assert "pause" in window.home.installing.text() and window.home.installing.toolTip() == "Pas d'internet"
+    window.downloads.start()
+    wait(lambda: not extras.missing() and window.home.installing.isHidden())
+    window.downloads.stop()
+    window.deleteLater()
 
 
 def test_recording_a_sample(voices, spoken, monkeypatch):
@@ -955,10 +946,10 @@ def test_recording_a_sample(voices, spoken, monkeypatch):
     assert "aucun micro" in voices.sample_note.text()
 
 
-def test_a_voice_longer_than_the_video_is_announced(editor, studio):
+def test_a_voice_longer_than_the_video_is_announced(editor, spoken):
     path = editor.project.voice_file()
     path.parent.mkdir()
-    path.write_bytes(studio.sound)
+    path.write_bytes(spoken.read_bytes())
     editor.player.seek(7.5)
     assert editor.add_voice(path)
     wait(lambda: not editor.preparing)

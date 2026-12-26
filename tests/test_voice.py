@@ -1,23 +1,22 @@
-"""Le dialogue avec VoiceStudio, face à un faux serveur qui donne les réponses relevées sur le vrai."""
-import socket
+"""La voix clonée, avec un faux moteur (fake_engine.py). Le vrai est essayé par le travail « voice » de GitHub."""
 import subprocess
 import sys
 import threading
 import time
+import wave
 
 import numpy as np
 import pytest
-from conftest import LICENCE, STARTING
 
-from screenric import audio, ffmpeg, voice
+from screenric import audio, denoise, extras, ffmpeg, voice
 from screenric.export import export
 from screenric.project import Project
 from screenric.titles import draw_png
 
 
 @pytest.fixture
-def client(studio):
-    return voice.VoiceStudio(studio.server_port)
+def moi(engine, spoken):
+    return voice.create("Moi", spoken, "Voilà ma voix.")
 
 
 def test_module_works_without_qt():
@@ -25,101 +24,77 @@ def test_module_works_without_qt():
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
-def test_absent_when_nothing_listens():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    with pytest.raises(voice.Absent):
-        voice.VoiceStudio(port).check()
+def test_ready_only_with_the_engine_and_the_model(engine, monkeypatch):
+    assert voice.ready()
+    extras.CODEC.path.unlink()
+    assert not voice.ready() and extras.CODEC in extras.missing()
+    monkeypatch.setattr(voice, "engine", lambda: extras.folder() / "rien")
+    assert not voice.ready() and extras.CODEC not in extras.missing()  # inutile sans moteur
 
 
-@pytest.mark.parametrize("answer", [(404, {"detail": "Not Found"}), (200, {"service": "Autre"}), (200, b"<html>")])
-def test_another_program_at_this_address_is_not_voicestudio(studio, client, answer):
-    studio.forced["/.well-known/voicestudio-speech"] = answer
-    with pytest.raises(voice.Absent):
-        client.check()
+def test_create_list_delete(moi, spoken):
+    second = voice.create("Été", spoken, "Bonjour.")
+    (voice.folder() / "abîmée").mkdir()
+    (voice.folder() / "abîmée" / "voice.json").write_text("{")
+    assert voice.voices() == [(second, "Été"), (moi, "Moi")]
+    voice.delete(second)
+    assert voice.voices() == [(moi, "Moi")]
 
 
-def test_says_when_it_is_starting(studio, client):
-    studio.forced["/.well-known/voicestudio-speech"] = 503, STARTING
-    with pytest.raises(voice.VoiceError, match="démarre encore"):
-        client.check()
-
-
-def test_missing_model_matters_only_for_the_default_engine(studio, client):
-    client.check()
-    studio.models_ready = False
-    with pytest.raises(voice.VoiceError, match="manque le modèle"):
-        client.check()
-    studio.engine = "voxcpm2"
-    client.check()
-
-
-def test_a_proxy_never_sees_the_voice(client, monkeypatch):
-    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
-    monkeypatch.setenv("no_proxy", "")
-    client.check()
-
-
-def test_create_then_list(studio, client, spoken):
-    assert client.voices() == []  # la voix de démonstration n'est pas proposée
-    assert client.create("Été", spoken, "Voilà ma voix.") == "2a495823"
-    assert client.voices() == [("2a495823", "Ma voix")]
-    sent = next(body for method, path, body in studio.asked if (method, path) == ("POST", "/profiles"))
-    assert 'name="name"\r\n\r\nÉté\r\n'.encode() in sent
-    assert 'name="ref_text"\r\n\r\nVoilà ma voix.\r\n'.encode() in sent
-    assert b'name="ref_audio"; filename="sample.wav"' in sent and b"RIFF" in sent
+def test_the_noise_of_a_sample_is_removed(engine, spoken, monkeypatch):
+    monkeypatch.setattr(denoise, "ready", lambda: True)
+    monkeypatch.setattr(denoise, "_run", lambda samples, *_: samples // 4)
+    key = voice.create("Moi", spoken, "Bonjour")
+    with wave.open(str(voice.folder() / key / "sample.wav")) as w:
+        sound = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+        assert w.getframerate() == 48000 and len(sound) / 48000 == pytest.approx(5, abs=0.05)
+    assert 500 < np.abs(sound.astype(int)).max() < 1500 and len(list((voice.folder() / key).iterdir())) == 2
 
 
 @pytest.mark.parametrize("source, reason", [("sine=300:d=1", "entre 3 et 20"), ("sine=300:d=30", "entre 3 et 20"),
                                             ("anullsrc=d=5", "presque rien")])
-def test_bad_samples_are_refused_before_sending(studio, client, tmp_path, source, reason):
+def test_bad_samples_are_refused(tmp_path, source, reason):
     ffmpeg.run("-f", "lavfi", "-i", source, tmp_path / "a.wav")
     with pytest.raises(voice.VoiceError, match=reason):
-        client.create("Moi", tmp_path / "a.wav", "Bonjour")
+        voice.create("Moi", tmp_path / "a.wav", "Bonjour")
     (tmp_path / "b.wav").write_text("rien")
     with pytest.raises(voice.VoiceError, match="son lisible"):
-        client.create("Moi", tmp_path / "b.wav", "Bonjour")
-    assert not studio.asked
+        voice.create("Moi", tmp_path / "b.wav", "Bonjour")
+    assert not list(voice.folder().iterdir())
 
 
-def test_speak_writes_the_sound_and_reports(studio, client, tmp_path):
+def test_speak_writes_the_sound_and_reports(engine, moi, tmp_path):
     seen, target = [], tmp_path / "voice" / "001.wav"
-    assert client.speak("2a495823", "Bonjour à tous.", target, seen.append)
-    assert target.read_bytes() == studio.sound and seen == [0.5, 1.0]
-    studio.dropped = 1
-    assert not client.speak("2a495823", "Bonjour à tous.", target)
+    voice.speak(moi, "Été à tous.", target, seen.append)
+    with wave.open(str(target)) as w:
+        assert w.getnframes() == 48000
+    assert seen == [0.25, 0.5, 0.75, 1.0]
+    asked = engine.asked()
+    assert asked["text"] == "Été à tous." and asked["said"] == "Voilà ma voix."
+    assert asked["--model"] == str(extras.MODEL.path)
 
 
-@pytest.mark.parametrize("answer, reason", [
-    ((403, LICENCE), "accepte la licence"),
-    ((500, {"detail": "VoiceStudio hit an internal error; check the backend log for details.",
-            "error_class": "NETWORK_ERROR", "error_type": "OSError"}), "pas installé en entier"),
-    ((503, {"detail": "GPU busy"}), "GPU busy"),
-    ((200, {"type": "error", "code": "generation_failed", "detail": "Generation failed."}), "Generation failed"),
-    ((200, {"type": "start", "total_chunks": 1}), "arrêté en route"),
-    ((200, b"<html>"), "réponse inconnue")])
-def test_failures_are_explained_and_leave_no_file(studio, client, tmp_path, answer, reason):
-    studio.forced["/generate"] = answer
-    with pytest.raises(voice.VoiceError, match=reason):
-        client.speak("2a495823", "Bonjour", tmp_path / "001.wav")
+def test_failures_are_explained_and_leave_no_file(moi, tmp_path):
+    with pytest.raises(voice.VoiceError, match="plus de mémoire"):
+        voice.speak(moi, "Ce texte échoue.", tmp_path / "001.wav")
+    with pytest.raises(voice.VoiceError, match="introuvable"):
+        voice.speak("inconnue", "Bonjour", tmp_path / "001.wav")
     assert not (tmp_path / "001.wav").exists()
 
 
-def test_cancel_is_immediate_and_reaches_voicestudio(studio, client, tmp_path):
-    studio.go.clear()
+def test_cancel_stops_the_engine(engine, moi, tmp_path):
+    engine.wait()
     stop = threading.Event()
     threading.Timer(0.4, stop.set).start()
     begin = time.time()
     with pytest.raises(voice.Cancelled):
-        client.speak("2a495823", "Bonjour", tmp_path / "001.wav", cancelled=stop.is_set)
-    assert time.time() - begin < 3
-    assert studio.left.wait(5) and not (tmp_path / "001.wav").exists()
+        voice.speak(moi, "Bonjour", tmp_path / "001.wav", cancelled=stop.is_set)
+    assert time.time() - begin < 3 and not (tmp_path / "001.wav").exists()
 
 
-def test_voice_is_an_ordinary_sound_saved_and_exported(project, client, tmp_path):
+def test_voice_is_an_ordinary_sound_saved_and_exported(project, moi, tmp_path):
     target = project.voice_file()
-    client.speak("2a495823", "Bonjour", target)
+    voice.speak(moi, "Bonjour", target)
     project.add_music(target, 1.0, "mic")
     assert project.voice_file().name == "002.wav"
     project.mix.update(system=0)
