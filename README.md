@@ -59,8 +59,8 @@ your computer.
 
 - **At the first start**, ScreenRic downloads the voice model and the voice cleaner by itself (about 700 MB,
   once). You can record and edit meanwhile. After that it works offline.
-- **It works without a graphics card.** In our test on 4 processor cores, each second of speech took about
-  5 seconds to make.
+- **It works without a graphics card.** On Linux and Windows computers with 4 processor cores, each second
+  of speech took between 5 and 18 seconds to make in our tests; on a virtual Mac, close to a minute.
 - **No commercial use of the cloned voice:** the voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
   is under CC BY-NC, and its audio part follows the Boson Higgs Audio 2 and Meta Llama 3 licences. This does
   not concern the rest of ScreenRic.
