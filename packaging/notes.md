@@ -1,5 +1,13 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.0**
+
+- **Voice-over:** in the editor, click "Voix off". Type a text, or choose the texts of the video, and a voice reads it: your own,
+  cloned from a short sample, or one of four ready-made voices. Everything runs on your computer. No commercial use of these voices.
+- **Cleaner microphone:** "Améliorer ma voix" removes noise much better.
+- **Recordings that no longer freeze** on Ubuntu.
+- The first start downloads the voice tools (about 700 MB, once). You can use ScreenRic meanwhile.
+
 | Your computer | File |
 |---|---|
 | Ubuntu 26.04 | `ScreenRic-Ubuntu.deb`, then `sudo apt install ./ScreenRic-Ubuntu.deb` |
@@ -18,7 +26,7 @@ The Ubuntu package is signed too. To check it, download `ScreenRic-Ubuntu.deb.as
 [our public key](https://github.com/eversDevMbini280/ScreenRic/blob/main/packaging/ubuntu-key.asc), then run `gpg --import ubuntu-key.asc` and
 `gpg --verify ScreenRic-Ubuntu.deb.asc ScreenRic-Ubuntu.deb`.
 
-From this version on, ScreenRic tells you when a new version is out: click "Mettre à jour". On Ubuntu it also updates with the rest of the system.
+Since 0.3.0, ScreenRic tells you when a new version is out: click "Mettre à jour". On Ubuntu it also updates with the rest of the system.
 (`Packages` and `InRelease` are only there for Ubuntu.)
 
 Found a problem? [Tell us](https://github.com/eversDevMbini280/ScreenRic/issues). These versions include FFmpeg, which is under the GPL.
