@@ -96,9 +96,20 @@ def test_transparency_is_kept(tmp_path):
     source = look(tmp_path / "logo.png")
     out = compress.compress(source, "balanced", tmp_path / "copie 50%d.webp")
     assert source.suffix == ".webp" and out.stat().st_size < source.weight
-    raw = ffmpeg.run("-i", out, "-f", "rawvideo", "-pix_fmt", "rgba", "-")
+    raw = ffmpeg.run("-f", "image2", "-pattern_type", "none", "-i", out, "-f", "rawvideo", "-pix_fmt", "rgba", "-")
     alpha = np.frombuffer(raw, np.uint8).reshape(300, 400, 4)[..., 3]
     assert alpha[50, 50] == 0 and alpha[200, 300] == 255
+
+
+def test_a_webp_picture_is_read_even_without_the_help_of_qt(tmp_path, monkeypatch):
+    noisy(400, 300).save(str(tmp_path / "a.png"))
+    path = tmp_path / "photo 50%d.webp"
+    ffmpeg.run("-i", tmp_path / "a.png", "-c:v", "libwebp", "-quality", 95, tmp_path / "a.webp")
+    (tmp_path / "a.webp").rename(path)
+    monkeypatch.setattr("screenric.compress.QImageReader.read", lambda _self: QImage())
+    source = look(path)
+    out = compress.compress(source, "light", tmp_path / "b.jpg")
+    assert source.suffix == ".jpg" and QImage(str(out)).width() == 400
 
 
 def test_other_files_are_refused(tmp_path, spoken):

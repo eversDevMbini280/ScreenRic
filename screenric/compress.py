@@ -118,8 +118,14 @@ def _read(path):
     reader.setDecideFormatFromContent(True)
     reader.setAutoTransform(True)  # photo prise téléphone penché
     image = reader.read()
-    if image.isNull():
-        raise CompressError("Cette image est illisible.")
+    if image.isNull():  # Qt ne lit pas le WebP partout : FFmpeg, si
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "image.png"
+            try:
+                ffmpeg.run("-f", "image2", "-pattern_type", "none", "-i", path, "-frames:v", 1, copy)
+            except ffmpeg.FFmpegError as e:
+                raise CompressError("Cette image est illisible.") from e
+            image = QImage(str(copy))
     return image
 
 
