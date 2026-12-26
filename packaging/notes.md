@@ -1,5 +1,14 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.1**
+
+- **Voice-over while the voice installs:** pick a voice, type your text or record your sample at once. The reading waits for the end,
+  and creating your voice waits for the noise cleaner, which comes first. The page shows how far the installation is.
+- **Hear a voice before choosing it.** The sound always follows the chosen voice, and coming back to a voice that already read your
+  text is instant.
+- **"Mes voix"** lists your cloned voices: listen, use or delete them.
+- **Export:** the three levels are now called "Compression".
+
 **New in 0.4.0**
 
 - **Voice-over:** in the editor, click "Voix off". Type a text, or choose the texts of the video, and a voice reads it: your own,
