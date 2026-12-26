@@ -1,5 +1,11 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.1**
+
+- **Voice-over while the voice installs:** pick a voice, type your text or record your sample at once. Only the reading waits, and the
+  page shows how far the installation is.
+- **Export:** the three levels are now called "Compression".
+
 **New in 0.4.0**
 
 - **Voice-over:** in the editor, click "Voix off". Type a text, or choose the texts of the video, and a voice reads it: your own,
