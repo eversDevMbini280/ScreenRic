@@ -5,6 +5,7 @@ import sys
 
 def self_test(folder):
     import json
+    import subprocess
     import traceback
     from pathlib import Path
 
@@ -17,7 +18,7 @@ def self_test(folder):
     sys.excepthook = lambda *e: (traceback.print_exception(*e, file=log), app.exit(1))
     app = QApplication(sys.argv[:1])
 
-    from screenric import capture, ffmpeg, titles
+    from screenric import capture, compress, ffmpeg, titles, voice
     from screenric.export import export
     from screenric.project import Project, Text
     from screenric.ui import theme
@@ -27,6 +28,9 @@ def self_test(folder):
     app.setStyleSheet(theme.QSS)
     app.setQuitOnLastWindowClosed(False)
     print("ffmpeg", ffmpeg.exe(), file=log)
+    said = subprocess.run([str(voice.engine())], capture_output=True, stdin=subprocess.DEVNULL, check=False).stderr
+    print("moteur de voix", said.splitlines()[:1], file=log)
+    assert b"Usage" in said
     window = MainWindow()
     window.show()
     work = folder / "video"
@@ -50,6 +54,10 @@ def self_test(folder):
         assert info["duration"] > 2
         ffmpeg.run("-ss", 1, "-i", out, "-frames:v", 1, folder / "video.png")
         window.grab().save(str(folder / "home.png"))
+        for file in ("out.mp4", "home.png"):
+            source = compress.look(folder / file)
+            small = compress.compress(source, "light", folder / f"small{source.suffix}")
+            print("compression", file, source.weight, "->", small.stat().st_size, file=log)
         window.open_project(work)
         QTimer.singleShot(4000, lambda: (window.grab().save(str(folder / "editor.png")), print("OK", file=log), app.exit(0)))
     recorder.finished.connect(finished)

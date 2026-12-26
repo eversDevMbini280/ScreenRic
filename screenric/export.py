@@ -5,15 +5,13 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import audio, ffmpeg, transitions
+from .ffmpeg import Cancelled
 from .titles import span
 
 FPS = 30
 FORMATS = {"original": "Taille d'origine", "1080p": "Full HD 1920 × 1080",
            "vertical": "Vertical 9:16 (1080 × 1920)"}
-
-
-class Cancelled(Exception):
-    pass
+WEIGHTS = {"sharp": (20, "veryfast", 192), "balanced": (26, "fast", 128), "light": (30, "fast", 96)}
 
 
 def output_size(project, fmt):
@@ -110,7 +108,7 @@ def _join(project, fmt, sharpen, before, item, cards, path):
         reader.stdout.close()
 
 
-def build(project, fmt, sharpen, wav, images, output):
+def build(project, fmt, sharpen, wav, images, output, weight="sharp"):
     """Arguments FFmpeg. `images` : PNG des cartons, images des textes (voir `_text_images`),
     et petites vidéos des transitions."""
     inputs, graph, count = [], [], 0
@@ -142,11 +140,12 @@ def build(project, fmt, sharpen, wav, images, output):
                      f"setpts=PTS+{t.start:.4f}/TB[t{k}]")
         graph.append(f"[base{last}][t{k}]overlay=eof_action=pass[base{last + 1}]")
         last += 1
+    crf, preset, sound = WEIGHTS[weight]
     return ffmpeg.command(
         "-loglevel", "error", *inputs, "-i", wav, "-filter_complex", ";".join(graph),
         "-map", f"[base{last}]", "-map", f"{used}:a", "-r", FPS,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", 20, "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-progress", "pipe:1", output)
+        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", f"{sound}k", "-movflags", "+faststart", "-progress", "pipe:1", output)
 
 
 def _text_images(item, length, size, folder, draw):
@@ -168,7 +167,7 @@ def _text_images(item, length, size, folder, draw):
 
 
 def export(project, output, fmt="original", sharpen=False, draw=None,
-           progress=lambda f: None, cancelled=lambda: False):
+           progress=lambda f: None, cancelled=lambda: False, weight="sharp"):
     """Appel bloquant. `draw(item, taille, chemin[, instant])` dessine un carton ou un texte."""
     if not project.clips:
         raise ValueError("La timeline est vide.")
@@ -177,7 +176,7 @@ def export(project, output, fmt="original", sharpen=False, draw=None,
     partial = output.with_name(output.stem + ".partiel.mp4")
     with tempfile.TemporaryDirectory(dir=project.folder) as tmp:
         tmp = Path(tmp)
-        audio.write_wav(project, audio.prepare(project), tmp / "mix.wav")
+        audio.write_wav(project, audio.prepare(project, cancelled=cancelled), tmp / "mix.wav")
         size, images = output_size(project, fmt), {}
         for i, c in enumerate(project.clips):
             if c.kind == "card":
@@ -200,25 +199,10 @@ def export(project, output, fmt="original", sharpen=False, draw=None,
             images["join", b[0]] = tmp / f"join{b[0]}.mkv"
             _join(project, fmt, sharpen, a, b, cards, images["join", b[0]])
             progress(share * (n + 1) / len(joins))
-        with open(tmp / "log", "w+b") as log:
-            p = subprocess.Popen(build(project, fmt, sharpen, tmp / "mix.wav", images, partial),
-                                 stdout=subprocess.PIPE, stderr=log, text=True, **ffmpeg.FLAGS)
-            try:
-                for line in p.stdout:
-                    if cancelled():
-                        raise Cancelled
-                    key, _, value = line.strip().partition("=")
-                    if key == "out_time_us" and value.lstrip("-").isdigit():
-                        done = min(1.0, max(0.0, int(value) / 1e6 / project.duration))
-                        progress(share + (1 - share) * done)
-                if p.wait():
-                    log.seek(0)
-                    raise ffmpeg.FFmpegError(log.read().decode(errors="replace").strip()[-800:])
-                partial.replace(output)
-            finally:
-                if p.poll() is None:
-                    p.kill()
-                    p.wait()
-                p.stdout.close()
-                partial.unlink(missing_ok=True)
+        try:
+            ffmpeg.follow(build(project, fmt, sharpen, tmp / "mix.wav", images, partial, weight),
+                          project.duration, lambda f: progress(share + (1 - share) * f), cancelled)
+            partial.replace(output)
+        finally:
+            partial.unlink(missing_ok=True)
     return output

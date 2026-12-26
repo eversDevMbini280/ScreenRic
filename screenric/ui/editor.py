@@ -9,20 +9,20 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
                                QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import audio, beats, transitions
+from .. import audio, beats, compress, denoise, transitions
+from ..compress import PHOTOS
 from ..export import FORMATS, Cancelled, export
 from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
-from . import theme
+from . import download, theme
 from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
-from .panels import CalmSlider, CutPage, SoundPage, TextPage, label
+from .panels import CalmSlider, CutPage, Segments, SoundPage, TextPage, VoicePage, label
 from .preview import Player, Preview
 from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
 
 AUDIO_FILES = "Sons (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;Tous les fichiers (*)"
-PHOTOS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 VIDEO_FILES = "Vidéos et photos (*.mp4 *.mkv *.webm *.mov *.avi *.png *.jpg *.jpeg *.webp *.bmp);;Tous les fichiers (*)"
 
 
@@ -54,6 +54,7 @@ class TimelineArea(QScrollArea):
 class Editor(Backdrop):
     closed = Signal()
     PANEL, PANEL_WIDE = 280, TextPage.WIDTH
+    PREPARING = "Préparation du son…"
     calm = True  # un fond discret, pour ne pas fausser les couleurs de la vidéo
 
     def __init__(self, project):
@@ -156,6 +157,7 @@ class Editor(Backdrop):
                 ("Texte", "text", "Ajouter un texte sur l'image", self.add_text),
                 ("Carton", "card", "Insérer un écran de texte entre deux passages", self.add_card),
                 ("Son", "music", "Ajouter une musique ou un son", self.add_music),
+                ("Voix off", "mic", "Faire lire un texte par une voix", self.open_voice),
                 ("Vidéo", "video", "Ajouter des vidéos ou des photos à la fin", self.add_video)):
             bar.addWidget(button(text, icon, "flat", tip, action))
         bar.addStretch()
@@ -225,6 +227,7 @@ class Editor(Backdrop):
                             ("level", "Puissance"))]
         for r in self.voice_rows:
             box.addWidget(r)
+        box.addWidget(self._cleaner())
         box.addSpacing(8)
         box.addWidget(label("Volumes", "heading"))
         mix = lambda: self.project.mix
@@ -237,7 +240,8 @@ class Editor(Backdrop):
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.stack.addWidget(area)
 
-        self.pages = {"text": TextPage(self), "sound": SoundPage(self), "cut": CutPage(self)}
+        self.pages = {"text": TextPage(self), "sound": SoundPage(self), "cut": CutPage(self),
+                      "voice": VoicePage(self)}
         for page in self.pages.values():
             self.stack.addWidget(page)
         self.text_edit = self.pages["text"].edit
@@ -245,6 +249,42 @@ class Editor(Backdrop):
         self.unfold = QVariantAnimation(self, duration=220, easingCurve=QEasingCurve.OutCubic)
         self.unfold.valueChanged.connect(panel.setFixedWidth)
         return panel
+
+    def _cleaner(self):
+        """Le programme qui ne garde que la voix s'installe tout seul : on dit où il en est."""
+        self.cleaner_box = QWidget()
+        box = QVBoxLayout(self.cleaner_box)
+        box.setContentsMargins(0, 4, 0, 0)
+        self.cleaner_note = label("", "muted")
+        box.addWidget(self.cleaner_note)
+        self.cleaner_button = QPushButton("Réessayer")
+        box.addWidget(self.cleaner_button)
+        self.cleaned = denoise.ready()
+        self.downloads = download.shared()
+        self.cleaner_button.clicked.connect(self.downloads.start)
+        self.cleaner_button.clicked.connect(self._show_voice)
+        self.downloads.ready.connect(self._cleaner_ready)
+        self.downloads.failed.connect(self._show_voice)
+        return self.cleaner_box
+
+    def _cleaner_ready(self):
+        self._show_voice()
+        if denoise.ready() and not self.cleaned:
+            self.cleaned = True
+            if self.project.voice["enabled"]:
+                self._voice_changed()
+
+    def _show_voice(self):
+        """Réglages de la voix, visibles seulement quand ils servent."""
+        on = self.project.voice["enabled"]
+        for r in self.voice_rows:
+            r.setVisible(on)
+        missing = denoise.supported() and not denoise.ready()
+        if missing:
+            self.cleaner_note.setText(self.downloads.error or "Le nettoyeur de voix s'installe. En attendant, un "
+                                                              "réglage plus simple est utilisé.")
+            self.cleaner_button.setVisible(bool(self.downloads.error))
+        self.cleaner_box.setVisible(on and missing)
 
     def _resize_panel(self, width):
         """Les options se déploient et poussent la vidéo sur le côté."""
@@ -287,6 +327,7 @@ class Editor(Backdrop):
             images[0].scaled(384, 216, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).save(
                 str(self.project.folder / "cover.jpg"))
         self.voice_timer.stop()
+        self.pages["voice"].shutdown()
         self.player.close()
         self.save()
         if shutil.disk_usage(self.project.folder).free < 10e9:
@@ -309,8 +350,7 @@ class Editor(Backdrop):
             slider.setValue(store()[key])
             value.setText(str(store()[key]))
         self.voice_box.setChecked(self.project.voice["enabled"])
-        for r in self.voice_rows:
-            r.setVisible(self.project.voice["enabled"])
+        self._show_voice()
         self._loading = False
 
     def current(self):
@@ -334,11 +374,21 @@ class Editor(Backdrop):
             if getattr(item, "kind", "") == "card" and what[0] == "clip":
                 name = "text"
             self.pages[name].load(item)
+        elif self.voice_open:  # déplacer la tête de lecture ne ferme pas la page de la voix
+            name = "voice"
+        self.voice_open = name == "voice"
         self.stack.setCurrentWidget(self.pages[name] if name else self.stack.widget(0))
         self._resize_panel(self.pages[name].WIDTH if name else self.PANEL)
         self.preview.update()
 
     last_edit = None
+    voice_open = False
+
+    def open_voice(self, on=True):
+        self.voice_open = on
+        self.timeline.select(None)
+        if on:
+            self.pages["voice"].refresh()
 
     def new_step(self):
         """La prochaine retouche aura sa propre étape d'annulation."""
@@ -405,8 +455,7 @@ class Editor(Backdrop):
             return
         self.project.checkpoint()
         self.project.voice["enabled"] = on
-        for r in self.voice_rows:
-            r.setVisible(on)
+        self._show_voice()
         self._voice_changed()
 
     def prepare(self):
@@ -415,7 +464,8 @@ class Editor(Backdrop):
             self.prepare_again = True
             return
         self.preparing = True
-        self.say("Préparation du son…")
+        self.working = self.PREPARING
+        self.say(self.working)
         copy = self._copy()
 
         def done(tracks):
@@ -424,16 +474,32 @@ class Editor(Backdrop):
                 return
             self.player.tracks = tracks
             self.timeline.set_tracks(tracks)
-            self.say("")
+            if self.status.text() == self.working:  # un autre message, lui, reste lisible
+                self.say("")
             if self.prepare_again:
                 self.prepare_again = False
                 self.prepare()
 
         def failed(e):
-            self.preparing = self.prepare_again = False
-            if self.alive:
-                self.say(f"Son illisible : {str(e)[:120]}")
-        run(lambda _t: audio.prepare(copy), done, failed)
+            again, self.preparing, self.prepare_again = self.prepare_again, False, False
+            if not self.alive:
+                return
+            if isinstance(e, Cancelled):  # la voix ne doit plus être améliorée
+                if again:
+                    self.prepare()
+                return
+            self.say(str(e)[:200] if isinstance(e, denoise.Broken) else f"Son illisible : {str(e)[:120]}")
+
+        def advance(fraction):
+            if self.alive and self.status.text() == self.working:
+                self.working = f"Nettoyage de ta voix… {fraction * 100:.0f} %"
+                self.say(self.working)
+        task = Task(lambda t: audio.prepare(copy, t.report, lambda: not (
+            self.alive and self.project.voice["enabled"])))
+        task.progress.connect(advance)
+        task.done.connect(done)
+        task.failed.connect(failed)
+        task.start()
 
     def _copy(self):
         copy = Project(self.project.folder)
@@ -539,7 +605,7 @@ class Editor(Backdrop):
         if m.beats:
             then(m, i)
             return
-        track = self.player.tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
+        track = self.player.tracks.get(m.key)
         if track is None:
             self.say("Le son se prépare encore, réessaie dans un instant.", 4)
             return
@@ -708,6 +774,34 @@ class Editor(Backdrop):
             self._import(lambda: self.project.add_music(path, min(
                 self.player.position, max(0.0, self.project.duration - 1))))
 
+    def add_voice(self, path, spans=()):
+        """Pose une voix off à la tête de lecture, et ses phrases à l'écran : [(texte, début, fin)].
+        Renvoie False si le son est illisible."""
+        count = len(self.project.music)
+        at = min(self.player.position, max(0.0, self.project.duration - 1))
+
+        def add():
+            self.project.add_music(path, at, "mic")
+            self.project.add_subtitles(at, spans)
+        self._import(add)
+        if len(self.project.music) == count:
+            return False
+        self.timeline.select(("music", count))
+        m = self.project.music[count]
+        if m.length - m.duration > 0.3:
+            self.say("La voix est plus longue que la fin de la vidéo : tu n'en entendras que le début.", 10)
+        return True
+
+    def read_texts(self, path, spans):
+        """Pose chaque lecture sous le texte qu'elle dit. Renvoie False si rien n'a pu être ajouté."""
+        missed = []
+        self._import(lambda: missed.append(self.project.read_texts(path, spans)))
+        if not missed or missed[0] == len(spans):
+            return False
+        if missed[0]:
+            self.say("La vidéo est trop courte, ou des textes ont changé : tous n'ont pas été lus.", 10)
+        return True
+
     def add_video(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "Ajouter des vidéos ou des photos",
                                                 folder_of(QStandardPaths.MoviesLocation), VIDEO_FILES)
@@ -766,54 +860,48 @@ class Editor(Backdrop):
         ExportDialog(self, self._copy()).exec()
 
 
-class ExportDialog(Dialog):
-    def __init__(self, parent, project):
-        super().__init__(parent, "Exporter la vidéo")
-        self.project, self.task, self.cancel, self.output = project, None, False, None
+class Job(Dialog):
+    """Boîte qui fabrique un fichier : avancement, annulation, puis accès au résultat."""
+    DOING, CANCELLED = "", ""
+
+    def __init__(self, parent, title, action, seen):
+        super().__init__(parent, title)
+        self.task, self.cancel, self.output, self.choices = None, False, None, ()
+        self.action, self.seen = action, seen
         self.setMinimumWidth(480)
-        box = self.box
-        box.addWidget(QLabel("Format"))
-        self.format = Select("Format")
-        for key, text in FORMATS.items():
-            self.format.addItem(text, key)
-        box.addWidget(self.format)
-        self.sharpen = QCheckBox("Améliorer la netteté de l'image")
-        box.addWidget(self.sharpen)
-        box.addWidget(label("Réduit le grain et rend les contours plus nets. L'export est plus long.",
-                            "muted"))
         self.progress = QProgressBar(maximum=1000, textVisible=False, visible=False)
-        box.addWidget(self.progress)
         self.info = label("", "muted")
-        box.addWidget(self.info)
+        self.close_button = button("Fermer", clicked=self.reject)
+        self.go = button(action, None, "primary", clicked=self.start)
+        self.go.setDefault(True)
+
+    def finish_layout(self, *choices):
+        """`choices` : ce qui ne change plus pendant le travail."""
+        self.choices = choices
+        self.box.addWidget(self.progress)
+        self.box.addWidget(self.info)
         row = QHBoxLayout()
         row.addStretch()
-        self.close_button = button("Fermer", clicked=self.reject)
-        self.go = button("Exporter", None, "primary", clicked=self.start)
-        self.go.setDefault(True)
         row.addWidget(self.close_button)
         row.addWidget(self.go)
-        box.addLayout(row)
+        self.box.addLayout(row)
 
-    def start(self):
-        if self.output:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output)))
-            return
-        default = Path(folder_of(QStandardPaths.MoviesLocation)) / f"{self.project.folder.name}.mp4"
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la vidéo", str(default), "MP4 (*.mp4)")
-        if not path:
-            return
-        path = Path(path)
-        path = path if path.suffix.lower() == ".mp4" else path.with_name(path.name + ".mp4")
-        for w in (self.format, self.sharpen, self.go):
+    def _forget(self):
+        """Un autre choix : le résultat affiché ne compte plus."""
+        self.output = None
+        self.go.setText(self.action)
+        self.info.setText("")
+        self.progress.hide()
+
+    def begin(self, work):
+        for w in (*self.choices, self.go):
             w.setEnabled(False)
         self.close_button.setText("Annuler")
         self.progress.setValue(0)
         self.progress.show()
-        self.info.setText("Export en cours…")
+        self.info.setText(self.DOING)
         self.cancel = False
-        fmt, sharpen = self.format.currentData(), self.sharpen.isChecked()
-        self.task = Task(lambda t: export(self.project, path, fmt, sharpen, draw_png,
-                                          t.report, lambda: self.cancel))
+        self.task = Task(work)
         self.task.progress.connect(lambda f: self.progress.setValue(round(f * 1000)))
         self.task.done.connect(self._done)
         self.task.failed.connect(self._failed)
@@ -822,21 +910,20 @@ class ExportDialog(Dialog):
     def _finish(self):
         self.task = None
         self.close_button.setText("Fermer")
-        for w in (self.format, self.sharpen, self.go):
+        for w in (*self.choices, self.go):
             w.setEnabled(True)
 
     def _done(self, output):
         self._finish()
         self.output = output
         self.progress.setValue(1000)
-        self.info.setText(f"Vidéo enregistrée : {output}")
-        self.go.setText("Voir la vidéo")
+        self.info.setText(self.result(output))
+        self.go.setText(self.seen)
 
     def _failed(self, error):
         self._finish()
         self.progress.hide()
-        self.info.setText("Export annulé." if isinstance(error, Cancelled)
-                          else f"L'export a échoué : {error}")
+        self.info.setText(self.CANCELLED if isinstance(error, Cancelled) else self.trouble(error))
 
     def reject(self):
         if self.task:
@@ -844,3 +931,145 @@ class ExportDialog(Dialog):
             self.info.setText("Annulation…")
         else:
             super().reject()
+
+    def show_output(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output)))
+
+
+class ExportDialog(Job):
+    DOING, CANCELLED = "Export en cours…", "Export annulé."
+
+    def __init__(self, parent, project):
+        super().__init__(parent, "Exporter la vidéo", "Exporter", "Voir la vidéo")
+        self.project = project
+        box = self.box
+        box.addWidget(QLabel("Format"))
+        self.format = Select("Format")
+        for key, text in FORMATS.items():
+            self.format.addItem(text, key)
+        box.addWidget(self.format)
+        box.addWidget(QLabel("Poids de la vidéo"))
+        self.weight = Segments([level.name for level in compress.LEVELS.values()])
+        box.addWidget(self.weight)
+        box.addWidget(label("« Légère » s'envoie plus facilement, avec une image un peu moins fine.", "muted"))
+        self.sharpen = QCheckBox("Améliorer la netteté de l'image")
+        box.addWidget(self.sharpen)
+        box.addWidget(label("Réduit le grain et rend les contours plus nets. L'export est plus long.",
+                            "muted"))
+        self.finish_layout(self.format, self.weight, self.sharpen)
+        for changed in (self.format.currentIndexChanged, self.weight.picked, self.sharpen.toggled):
+            changed.connect(lambda _v: self._forget())
+
+    def start(self):
+        if self.output:
+            self.show_output()
+            return
+        default = Path(folder_of(QStandardPaths.MoviesLocation)) / f"{self.project.folder.name}.mp4"
+        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la vidéo", str(default), "MP4 (*.mp4)")
+        if not path:
+            return
+        path = Path(path)
+        path = path if path.suffix.lower() == ".mp4" else path.with_name(path.name + ".mp4")
+        fmt, sharpen = self.format.currentData(), self.sharpen.isChecked()
+        weight = list(compress.LEVELS)[self.weight.group.checkedId()]
+        self.begin(lambda t: export(self.project, path, fmt, sharpen, draw_png, t.report,
+                                    lambda: self.cancel, weight))
+
+    def result(self, output):
+        return f"Vidéo enregistrée ({theme.weight(output.stat().st_size)}) : {output}"
+
+    def trouble(self, error):
+        return f"L'export a échoué : {error}"
+
+
+class CompressDialog(Job):
+    """Une copie plus légère de n'importe quelle vidéo ou image de l'ordinateur."""
+    DOING, CANCELLED = "Compression en cours…", "Compression annulée."
+
+    def __init__(self, parent):
+        super().__init__(parent, "Compresser une vidéo ou une image", "Compresser", "Voir la copie")
+        self.source, self.guesses = None, {}
+        self.pick = button("Choisir un fichier", "folder", clicked=self.choose)
+        self.name = label("L'original n'est jamais modifié : ScreenRic crée une copie plus légère.", "muted")
+        self.level = Segments([level.name for level in compress.LEVELS.values()])
+        self.level.set(1)
+        self.level.picked.connect(lambda _i: self._level_changed())
+        self.guess = label("", "muted")
+        for w in (self.pick, self.name, self.level, self.guess):
+            self.box.addWidget(w)
+        self.finish_layout(self.pick, self.level)
+        self.go.setEnabled(False)
+
+    def key(self):
+        return list(compress.LEVELS)[self.level.group.checkedId()]
+
+    def choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choisir une vidéo ou une image",
+                                              folder_of(QStandardPaths.MoviesLocation), VIDEO_FILES)
+        if path:
+            self.load(path)
+
+    def load(self, path):
+        self._forget()
+        self.source, self.guesses = None, {}
+        self.go.setEnabled(False)
+        self.guess.setText("")
+        self.name.setText("Lecture du fichier…")
+        self.wanted = path
+
+        def done(source):
+            if self.wanted == path:
+                self.source = source
+                self.name.setText(f"{source.path.name} : {theme.weight(source.weight)}")
+                self.go.setEnabled(True)
+                self._guess()
+
+        def failed(error):
+            if self.wanted == path:
+                self.name.setText(str(error))
+        run(lambda _t: compress.look(path), done, failed)
+
+    def _level_changed(self):
+        self._forget()
+        self._guess()
+
+    def _guess(self):
+        """Le poids attendu, calculé à côté pendant que la boîte reste utilisable."""
+        source, key = self.source, self.key()
+        if not source:
+            return
+        if key in self.guesses:
+            size = self.guesses[key]
+            self.guess.setText("Poids difficile à prévoir." if size is None else
+                               "Ce fichier est déjà léger : essaie un choix plus léger." if size >= source.weight
+                               else f"Environ {theme.weight(size)} au lieu de {theme.weight(source.weight)}.")
+            return
+        self.guess.setText("Calcul du poids…")
+
+        def found(size):
+            if self.source is source:
+                self.guesses[key] = size
+                if self.key() == key:
+                    self._guess()
+        run(lambda _t: compress.estimate(source, key), found, lambda _e: found(None))
+
+    def start(self):
+        if self.output:
+            self.show_output()
+            return
+        source, key = self.source, self.key()
+        default = source.path.with_name(f"{source.path.stem} - léger{source.suffix}")
+        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la copie", str(default), f"*{source.suffix}")
+        if not path:
+            return
+        path = Path(path)
+        path = path if path.suffix.lower() == source.suffix else path.with_name(path.name + source.suffix)
+        self.begin(lambda t: compress.compress(source, key, path, t.report, lambda: self.cancel))
+
+    def result(self, output):
+        size = output.stat().st_size
+        return (f"{theme.weight(size)} au lieu de {theme.weight(self.source.weight)}, soit "
+                f"{round(100 * (1 - size / self.source.weight))} % de moins : {output}")
+
+    def trouble(self, error):
+        return str(error) if isinstance(error, compress.CompressError) else f"La compression a échoué : {error}"

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Fabrique dist/ScreenRic-Ubuntu.deb. Qt, NumPy, FFmpeg et GStreamer viennent d'Ubuntu (26.04 ou plus récent).
-# PYTHON : un Python qui connaît PySide6, pour dessiner l'icône.
+# PYTHON : un Python qui connaît PySide6, pour dessiner l'icône. VERSION : un autre numéro, pour un essai.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python="${PYTHON:-/usr/bin/python3}"
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+version="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)}"
+packaging/build-engine.sh
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
@@ -22,7 +23,11 @@ Suites: /
 Signed-By: /usr/share/keyrings/screenric.asc
 SOURCES
 echo /etc/apt/sources.list.d/screenric.sources > "$root/DEBIAN/conffiles"
-cp LICENSE "$root/usr/share/doc/screenric/copyright"
+cat LICENSE - screenric/engine/LICENSE > "$root/usr/share/doc/screenric/copyright" <<'TEXT'
+
+--- screenric/engine: omnivoice.cpp ---
+
+TEXT
 
 cat > "$root/usr/bin/screenric" <<'RUN'
 #!/bin/sh
@@ -58,10 +63,11 @@ Homepage: https://github.com/eversDevMbini280/ScreenRic
 Section: video
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtmultimedia, python3-pyside6.qtsvg, python3-pyside6.qtnetwork, qt6-svg-plugins, python3-numpy, ffmpeg, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-util1, libxcb-image0, libxcb-render-util0
+Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtmultimedia, python3-pyside6.qtsvg, python3-pyside6.qtnetwork, qt6-svg-plugins, python3-numpy, ffmpeg, libstdc++6, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-util1, libxcb-image0, libxcb-render-util0
 Description: Light screen recorder with a built-in video editor
  Records the screen, a window or an area, with the microphone and the
  computer's sound on separate tracks, then cuts, titles and exports the video.
+ It can also read a text with your own voice.
 CONTROL
 cat > "$root/DEBIAN/postinst" <<'POST'
 #!/bin/sh

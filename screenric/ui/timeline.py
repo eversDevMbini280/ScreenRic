@@ -450,8 +450,7 @@ class Timeline(QWidget):
     def _draw_music(self, p, i, r, view):
         m = self.project.music[i]
         self._block(p, r, theme.RAISED if m.track != "music" else theme.SURFACE)
-        key = ("music", m.path) if m.track == "music" else (m.source, m.track)
-        if (wave := self.waves.get(key)) is not None:
+        if (wave := self.waves.get(m.key)) is not None:
             color = {"mic": theme.MIC, "system": theme.SYSTEM}.get(m.track, theme.MUSIC)
             self._wave(p, r, view, wave, m.offset, color, self.project.mix[m.track], m)
         if m.beats:

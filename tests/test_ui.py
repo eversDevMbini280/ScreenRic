@@ -2,18 +2,29 @@
 import time
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from screenric import denoise, extras, ffmpeg, voice
+from screenric.project import Text
 from screenric.ui import theme
-from screenric.ui.editor import Editor, ExportDialog
+from screenric.ui.editor import CompressDialog, Editor, ExportDialog
+from screenric.ui.main import MainWindow
+
+
+def pause(ms):
+    """Attend comme la vraie application. QTest.qWait, lui, arrête tous les fils Python : un lecteur
+    de Qt qui en attend un se bloque alors pour toujours (vu sur Mac)."""
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
 
 
 def wait(condition, seconds=15):
     end = time.time() + seconds
     while not condition() and time.time() < end:
-        QTest.qWait(20)
+        pause(20)
     assert condition()
 
 
@@ -46,9 +57,9 @@ def test_edit_play_and_undo(editor):
     # La lecture traverse le carton puis la coupure et avance à vitesse réelle.
     editor.player.seek(1.5)
     editor.player.play()
-    QTest.qWait(1000)  # la sortie audio met un instant à démarrer
+    pause(1000)  # la sortie audio met un instant à démarrer
     start, position = time.time(), editor.player.position
-    QTest.qWait(2500)
+    pause(2500)
     assert editor.player.position - position == pytest.approx(time.time() - start, abs=0.15)
     editor.player.pause()
     wait(lambda: editor.player.images)
@@ -64,7 +75,7 @@ def test_drag_trims_clip(editor):
     QTest.mousePress(t, Qt.LeftButton, Qt.NoModifier, QPoint(x, y))
     for dx in (10, 30, int(t.scale)):
         QTest.mouseMove(t, QPoint(x - dx, y))
-        QTest.qWait(10)
+        pause(10)
     QTest.mouseRelease(t, Qt.LeftButton, Qt.NoModifier, QPoint(x - int(t.scale), y))
     assert editor.project.clips[0].duration == pytest.approx(3.0, abs=0.1)
     editor.undo()
@@ -83,6 +94,114 @@ def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     assert target.exists(), dialog.info.text()
 
 
+def test_the_export_can_be_lighter(editor, monkeypatch, tmp_path):
+    sizes = []
+    dialog = ExportDialog(editor, editor._copy())
+    for i in (0, 2):
+        dialog.weight.group.button(i).click()
+        assert dialog.go.text() == "Exporter"
+        target = tmp_path / f"final{i}.mp4"
+        monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", lambda *a, t=target: (str(t), ""))
+        dialog.go.click()
+        wait(lambda: dialog.task is None, 30)
+        assert dialog.go.text() == "Voir la vidéo" and "Ko" in dialog.info.text()
+        sizes.append(target.stat().st_size)
+    assert sizes[1] < sizes[0]
+
+
+def test_compress_a_file_from_the_home_page(qt, monkeypatch, tmp_path):
+    source = tmp_path / "vacances.mov"
+    ffmpeg.run("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast",
+               "-crf", 5, source)
+    before = source.read_bytes()
+    asked = []
+
+    def save(_parent, _title, default, _kinds):
+        asked.append(default)
+        return default, ""
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getOpenFileName", lambda *a: (str(source), ""))
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", save)
+    dialog = CompressDialog(None)
+    assert not dialog.go.isEnabled()
+    dialog.pick.click()
+    wait(lambda: "Environ" in dialog.guess.text(), 30)
+    assert "vacances.mov" in dialog.name.text()
+    dialog.level.group.button(2).click()
+    assert "Calcul" in dialog.guess.text()
+    wait(lambda: "Environ" in dialog.guess.text(), 30)
+    dialog.go.click()
+    assert not dialog.pick.isEnabled()
+    wait(lambda: dialog.task is None, 30)
+    copy = tmp_path / "vacances - léger.mp4"
+    assert asked == [str(copy)] and copy.stat().st_size < len(before)
+    assert "% de moins" in dialog.info.text() and dialog.go.text() == "Voir la copie"
+    assert source.read_bytes() == before
+    dialog.level.group.button(1).click()
+    assert dialog.go.text() == "Compresser" and not dialog.info.text()
+    dialog.load(str(tmp_path / "recording.json"))
+    wait(lambda: "ni une vidéo" in dialog.name.text())
+    assert not dialog.go.isEnabled()
+
+
+def test_the_top_of_the_home_page_fits_the_smallest_window(qt, monkeypatch, tmp_path):
+    folder = tmp_path / "2026-01-02_10-00-00"
+    folder.mkdir()
+    (folder / "recording.json").write_text("{}")
+    monkeypatch.setattr("screenric.ui.home.library", lambda: tmp_path)
+    window = MainWindow()
+    window.resize(window.minimumSize())
+    window.show()
+    home = window.home
+    row = (home.update_button, home.installing, home.compress, home.remove, home.open)
+    for chosen in (False, True):
+        if chosen:
+            home.list.setCurrentRow(0)
+        for update in (False, True):
+            home.show_installing("Installation de la voix en pause", "")
+            if update:
+                home.show_update("Téléchargement 100 %")
+            pause(50)
+            assert all(w.width() >= w.sizeHint().width() for w in row if w.isVisible()), (chosen, update)
+            assert home.compress.isVisible()
+        home.update_button.hide()
+    window.close()
+
+
+def test_a_compression_can_be_cancelled(qt, monkeypatch, tmp_path):
+    source, copy = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    ffmpeg.run("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=10", "-c:v", "libx264", "-preset", "ultrafast",
+               source)
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", lambda *a: (str(copy), ""))
+    dialog = CompressDialog(None)
+    dialog.load(str(source))
+    wait(lambda: dialog.go.isEnabled(), 10)
+    dialog.go.click()
+    dialog.close_button.click()
+    wait(lambda: dialog.task is None, 30)
+    assert dialog.info.text() == "Compression annulée." and not copy.exists()
+    assert [p.name for p in tmp_path.glob("*partiel*")] == []
+
+
+def test_the_voice_cleaner_installs_itself_then_is_used(editor, monkeypatch, shop, tmp_path):
+    monkeypatch.setattr(denoise, "extra", lambda: shop.extras[0])
+    monkeypatch.setattr(denoise, "supported", lambda: True)
+    monkeypatch.setattr(denoise, "_run", lambda samples, *_: samples // 2)
+    assert editor.cleaner_box.isHidden()
+    editor.voice_box.setChecked(True)
+    assert not editor.cleaner_box.isHidden() and "s'installe" in editor.cleaner_note.text()
+    assert editor.cleaner_button.isHidden()
+    wait(lambda: any(tmp_path.glob("cache/s_*_voice_*.raw")) and not editor.preparing)
+    good, shop.files["un"] = shop.files["un"], b"autre"
+    editor.downloads.start()
+    wait(lambda: "pas le bon" in editor.cleaner_note.text())
+    shop.files["un"] = good
+    editor.cleaner_button.click()
+    wait(lambda: editor.cleaner_box.isHidden())
+    wait(lambda: len(list(tmp_path.glob("cache/s_*_clean.raw"))) == 2 and not editor.preparing)
+    editor.downloads.stop()
+    assert editor.status.text() == ""
+
+
 def test_keyboard_reaches_the_focused_control(editor):
     """Espace coche la case qui a le focus ; ailleurs, il lance la lecture."""
     editor.activateWindow()
@@ -92,8 +211,8 @@ def test_keyboard_reaches_the_focused_control(editor):
     slider = editor.sliders[0][0]
     before = slider.value()
     slider.setFocus()
-    QTest.keyClick(slider, Qt.Key_Right)
-    assert slider.value() == before + 1
+    QTest.keyClick(slider, Qt.Key_Left)
+    assert slider.value() == before - 1
     editor.timeline.setFocus()
     QTest.keyClick(editor.timeline, Qt.Key_Space)
     assert editor.player.playing
@@ -103,7 +222,7 @@ def test_menu_rows_do_not_overlap(editor):
     dialog = ExportDialog(editor, editor._copy())
     dialog.show()
     dialog.format.showPopup()
-    QTest.qWait(200)
+    pause(200)
     view, model = dialog.format.view(), dialog.format.model()
     rows = [view.visualRect(model.index(i, 0)) for i in range(dialog.format.count())]
     assert all(r.height() >= 36 for r in rows)
@@ -431,7 +550,7 @@ def drag(t, a, b):
     QTest.mousePress(t, Qt.LeftButton, pos=a)
     for k in (1, 2, 3):
         QTest.mouseMove(t, a + (b - a) * k / 3)
-        QTest.qWait(5)
+        pause(5)
     QTest.mouseRelease(t, Qt.LeftButton, pos=b)
 
 
@@ -757,7 +876,7 @@ def test_unselected_text_moves_in_one_gesture_and_the_video_keeps_its_size(edito
     QTest.mousePress(view, Qt.LeftButton, pos=start.toPoint())
     for i in range(1, 9):
         QTest.mouseMove(view, (start + QPoint(-8 * i, -9 * i)).toPoint())
-        QTest.qWait(30)
+        pause(30)
         assert view.width() == wide
     assert (view._bounds(text).center() - start - QPoint(-64, -72)).manhattanLength() < 3
     QTest.mouseRelease(view, Qt.LeftButton, pos=(start + QPoint(-64, -72)).toPoint())
@@ -796,3 +915,163 @@ def test_banner_thumbnails_play_by_themselves(editor):
     assert last.k == hidden  # hors de vue : rien n'est calculé
     page.rail.buttons[0].click()
     assert not page.interview.clock.isActive()
+
+
+@pytest.fixture
+def voices(editor, engine):
+    """La page de la voix, avec le faux moteur."""
+    editor.open_voice()
+    return editor.pages["voice"]
+
+
+def test_create_a_voice_then_place_what_it_reads(editor, voices, spoken, monkeypatch):
+    assert editor.stack.currentWidget() is voices and not voices.speak.isEnabled()
+    voices.rail.set(voices.CREATE)
+    monkeypatch.setattr("screenric.ui.panels.QFileDialog.getOpenFileName", lambda *a: (str(spoken), ""))
+    voices.choose.click()
+    assert not voices.create.isEnabled()  # il manque l'accord
+    voices.consent.setChecked(True)
+    voices.create.click()
+    wait(lambda: not voices.job)
+    assert voices.voices.currentText() == "Ma voix" and voices.voices.count() == 1 + len(voice.READY)
+    assert voices.rail.group.checkedId() == voices.READ and not voices.consent.isChecked()
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.listen.click()
+    wait(lambda: voices.listen.text() == "Arrêter")
+    editor.timeline.seeked.emit(3.0)
+    editor.timeline.select(None)  # un clic à côté des blocs ne ferme pas la page
+    assert editor.stack.currentWidget() is voices
+    voices.add.click()
+    m = editor.project.music[0]
+    assert (m.path, m.track, m.start) == ("voice/001.wav", "mic", 3.0) and voices.listen.text() == "Écouter"
+    assert editor.timeline.selection == ("music", 0) and editor.pages["sound"].title.text() == "Voix off"
+    assert [(t.text, t.start, t.duration) for t in editor.project.texts] == [("Bonjour à tous.", 3.0, 2.0)]
+    wait(lambda: m.key in editor.player.tracks and not editor.preparing)
+    editor.undo()
+    assert not editor.project.music and not editor.project.texts  # d'un seul coup
+    editor.open_voice()
+    voices.show_text.setChecked(False)
+    voices.speak.click()
+    wait(lambda: voices.sound and not voices.job)
+    assert voices.sound.name == "002.wav"  # le premier son sert encore à « Rétablir »
+    voices.shutdown()
+    assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["001.wav"]
+
+
+def test_the_texts_of_the_video_are_read_by_a_ready_voice(editor, voices, engine):
+    voices.what.group.button(1).click()
+    assert "Aucun texte" in voices.count.text() and not voices.speak.isEnabled() and voices.text.isHidden()
+    editor.project.texts = [Text("Fin", 4.0, 1.0), Text("Mon nom\nMa fonction", 1.0, 0.5)]
+    editor.open_voice()
+    assert voices.count.text().startswith("2 textes") and not voices.remove.isEnabled()
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    assert engine.asked()["text"] == "Mon nom, Ma fonction.\nFin."
+    voices.add.click()
+    last, first = editor.project.texts
+    assert [m.start for m in editor.project.music] == [1.0, 4.0] and last.start == 4.0
+    assert first.duration == pytest.approx(editor.project.music[0].duration)
+    editor.undo()
+    assert editor.project.texts[1].duration == 0.5 and not editor.project.music
+
+
+def test_subtitles_can_be_left_out(editor, voices, engine):
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.show_text.setChecked(False)
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.add.click()
+    assert len(editor.project.music) == 1 and not editor.project.texts
+
+
+def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, engine, spoken):
+    voice.create("Moi", spoken, "Bonjour")
+    voices.refresh()
+    voices.text.setPlainText("Bonjour")
+    engine.wait()
+    voices.speak.click()
+    wait(engine.asked)
+    assert voices.speak.text() == "Annuler" and voices.progress.isVisible()
+    editor.split()  # le montage continue pendant ce temps
+    editor.open_voice()
+    voices.speak.click()
+    wait(lambda: not voices.job, 5)
+    assert voices.note.text() == "Annulé." and not voices.sound and not voices.progress.isVisible()
+
+
+def test_the_page_waits_for_the_voice_to_be_installed(editor, voices, engine, shop, monkeypatch):
+    monkeypatch.setattr(extras, "MODEL", shop.extras[0])
+    editor.open_voice()
+    assert voices.trouble.isVisible() and voices.installed.isVisible() and not voices.stack.isVisible()
+    good, shop.files["un"] = shop.files["un"], b"autre"
+    voices.downloads.start()
+    wait(voices.retry.isVisible)
+    assert "pas le bon" in voices.trouble_text.text()
+    shop.files["un"] = good
+    voices.retry.click()
+    wait(voices.stack.isVisible)
+    voices.downloads.stop()
+    voices.leave()
+    assert editor.stack.currentIndex() == 0
+
+
+def test_a_voice_can_be_deleted(voices, spoken, monkeypatch):
+    voice.create("Moi", spoken, "Bonjour")
+    voices.refresh()
+    assert not voices.remove.isEnabled()  # une voix prête ne s'efface pas
+    voices.voices.setCurrentIndex(0)
+    answers = [False, True]
+    monkeypatch.setattr("screenric.ui.panels.confirm_delete", lambda *_: answers.pop(0))
+    voices.remove.click()
+    assert voices.voices.count() == 1 + len(voice.READY)
+    voices.remove.click()
+    assert voices.voices.count() == len(voice.READY) and not voices.remove.isEnabled() and not voice.voices()
+
+
+def test_the_home_page_says_the_voice_is_being_installed(monkeypatch, shop):
+    monkeypatch.setattr("screenric.ui.home.library", lambda: extras.folder() / "videos")
+    window = MainWindow()
+    assert window.home.installing.isHidden()
+    window.downloads.error = "Pas d'internet"
+    window.downloads.failed.emit("Pas d'internet")
+    assert "pause" in window.home.installing.text() and window.home.installing.toolTip() == "Pas d'internet"
+    window.downloads.start()
+    wait(lambda: not extras.missing() and window.home.installing.isHidden())
+    window.downloads.stop()
+    window.deleteLater()
+
+
+def test_recording_a_sample(voices, spoken, monkeypatch):
+    class Fake:
+        def __init__(self, path):
+            self.path = path
+
+        def start(self):
+            self.path.write_bytes(spoken.read_bytes())
+
+        def finish(self):
+            pass
+    monkeypatch.setattr("screenric.ui.panels.Microphone", Fake)
+    voices.rail.set(voices.CREATE)
+    voices.record.click()
+    assert voices.record.text().startswith("Arrêter") and not voices.sample
+    voices.leave()  # quitter la page arrête le micro
+    assert not voices.recorder and voices.sample.exists()
+
+    def broken(_self):
+        raise OSError("aucun micro trouvé")
+    monkeypatch.setattr(Fake, "start", broken)
+    voices.record.click()
+    assert "aucun micro" in voices.sample_note.text()
+
+
+def test_a_voice_longer_than_the_video_is_announced(editor, spoken):
+    path = editor.project.voice_file()
+    path.parent.mkdir()
+    path.write_bytes(spoken.read_bytes())
+    editor.player.seek(7.5)
+    assert editor.add_voice(path)
+    wait(lambda: not editor.preparing)
+    assert editor.project.music[0].duration == pytest.approx(1, abs=0.05) and "plus longue" in editor.status.text()

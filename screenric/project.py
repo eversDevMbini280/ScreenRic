@@ -106,22 +106,27 @@ class Text:
 
 @dataclass
 class Music:
-    """Un son posé sur la timeline : musique ajoutée, ou son séparé de sa vidéo."""
+    """Un son posé sur la timeline : musique ajoutée, voix clonée, ou son séparé de sa vidéo."""
     path: str
     start: float
     length: float  # durée du fichier
     duration: float  # durée utilisée
     offset: float = 0.0  # point de départ dans le fichier
-    track: str = "music"  # "mic" ou "system" pour un son séparé
-    source: int = -1
+    track: str = "music"  # "mic" ou "system" pour un son séparé ; "mic" aussi pour une voix clonée
+    source: int = -1  # -1 : le son a son propre fichier
     volume: int = 100
     fade_in: float = 0.0  # aucun fondu tant qu'on ne le demande pas
     fade_out: float = 0.0
     beats: list = field(default_factory=list)  # temps de la musique, en secondes dans le fichier
 
+    @property
+    def key(self):
+        """Repère de sa piste décodée, voir audio.prepare."""
+        return ("music", self.path) if self.source < 0 else (self.source, self.track)
+
 
 DEFAULT_MIX = {"mic": 100, "system": 80, "music": 35}
-DEFAULT_VOICE = {"enabled": False, "noise": 50, "clarity": 50, "level": 60}
+DEFAULT_VOICE = {"enabled": False, "noise": 100, "clarity": 50, "level": 60}
 
 
 class Project:
@@ -205,12 +210,48 @@ class Project:
         self.clips.append(Clip("video", len(self.sources) - 1, 0.0, info["duration"]))
         return True
 
-    def add_music(self, path, at):
+    def add_music(self, path, at, track="music"):
+        """`track="mic"` : une voix, réglée avec le micro et qui suit la vidéo quand elle bouge."""
         info = ffmpeg.probe(path)
         if not info["audio"] or info["duration"] < MIN_CLIP:
             raise ValueError("Ce fichier ne contient pas de son lisible.")
         room = max(1.0, self.duration - at)
-        self.music.append(Music(self._store(path), at, info["duration"], min(room, info["duration"])))
+        self.music.append(Music(self._store(path), at, info["duration"], min(room, info["duration"]), track=track))
+
+    def voice_file(self):
+        """Prochain fichier libre pour une voix clonée. Un numéro déjà utilisé ne ressert pas."""
+        used = [int(f.stem) for f in (self.folder / "voice").glob("*.wav") if f.stem.isdigit()]
+        return self.folder / "voice" / f"{max(used, default=0) + 1:03}.wav"
+
+    def add_subtitles(self, at, spans):
+        """Affiche chaque phrase pendant qu'une voix, posée à l'instant `at`, la dit. spans : [(texte, début, fin)]"""
+        for text, begin, end in spans:
+            end = min(at + end, self.duration)
+            if end - at - begin >= MIN_CLIP:
+                self.texts.append(Text(text, at + begin, end - at - begin))
+
+    def read_texts(self, path, spans):
+        """Pose sous chaque texte de la vidéo le passage du son qui le lit. spans : [(texte, début, fin)]
+
+        Un texte trop court reste affiché jusqu'au bout de sa lecture. Deux textes ne sont jamais lus en même
+        temps : le suivant attend, à l'écran aussi s'ils se suivaient. Renvoie le nombre de textes non lus."""
+        length, file = ffmpeg.probe(path)["duration"], self._store(path)
+        waiting, free, shown, missed = sorted(self.texts, key=lambda t: t.start), 0.0, 0.0, 0
+        for text, begin, end in spans:
+            t = next((t for t in waiting if t.text == text), None)  # il a pu changer pendant la lecture
+            at = max(t.start, free) if t else self.duration
+            if self.duration - at < MIN_CLIP:
+                missed += 1
+                continue
+            waiting.remove(t)
+            planned = t.start + t.duration
+            if t.start >= shown - 0.01:
+                t.start = at
+            said = min(end - begin, self.duration - at)
+            t.duration = max(t.duration, at + said - t.start)
+            self.music.append(Music(file, at, length, said, begin, "mic"))
+            free, shown = at + said + 0.15, max(shown, planned)
+        return missed
 
     def add_photo(self, path, seconds=3.0):
         """Une photo devient une courte vidéo fixe : tout le reste fonctionne alors sans rien changer."""

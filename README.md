@@ -40,11 +40,37 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 ### Edit without leaving
 
 - **Cut** with split, trim, delete, reorder and undo. Your original recording is never modified.
-- **Clean up your voice** in one click: less background noise, more clarity, even volume.
+- **Keep only your voice**: one switch removes the fan, the street and the keyboard behind you, then evens out
+  the volume. It cleans the microphone track; the computer's sound is left alone.
 - **Add titles** with 27 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own. Drag them anywhere on the video.
 - **Add** music, photos, title cards and other videos.
 - **Shape the sound** by dragging volume and fades straight on the timeline.
-- **Export** to MP4 in the original size, Full HD or vertical 9:16.
+- **Export** to MP4 in the original size, Full HD or vertical 9:16, as sharp or as light as you like.
+- **Compress** any video or picture of your computer: pick one of three levels, see the expected size first, and
+  get a lighter copy. The original is never touched.
+
+### Voice-over: type a text, it is read aloud
+
+- **With your own voice**, cloned from a short sample, or with one of four ready-made voices.
+- **Paste a script**: it is read in one go, and each sentence can show on screen while it is said.
+- **Or read the texts already on the video**, each one when it appears. A text stays on screen until its
+  reading ends.
+
+The voice-over lands on the timeline like any other sound, with its own volume and fades.
+
+![The voice-over page](docs/voice.png)
+
+Everything is part of ScreenRic: there is no other program to install and no account. The voice stays on
+your computer.
+
+- **At the first start**, ScreenRic downloads the voice model and the voice cleaner by itself (about 700 MB,
+  once). You can record and edit meanwhile. After that it works offline.
+- **It works without a graphics card.** On Linux and Windows computers with 4 processor cores, each second
+  of speech took between 5 and 18 seconds to make in our tests; on a virtual Mac, close to a minute.
+- **No commercial use of the voice-over**, cloned or ready-made: the voice model, [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice),
+  is under CC BY-NC, and its audio part follows the Boson Higgs Audio 2 and Meta Llama 3 licences. This does
+  not concern the rest of ScreenRic.
+- Only clone your own voice, or the voice of someone who agreed.
 
 ### Cut to the beat
 
@@ -184,4 +210,7 @@ restyle it and publish your version. A star helps other people find the project.
 
 Developed by **MUPUNU InformatiX**, with help from [Claude](https://claude.com/claude-code), Anthropic's AI
 assistant. The code is under the [MIT licence](LICENSE). The bundled fonts keep
-their own free licences, stored next to them in [screenric/fonts](screenric/fonts).
+their own free licences, stored next to them in [screenric/fonts](screenric/fonts). The voice cleaner is
+[DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache-2.0), downloaded from its own page
+at the first start. The voice-over uses [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) (MIT);
+its four ready-made voices were invented by the OmniVoice model and belong to nobody.

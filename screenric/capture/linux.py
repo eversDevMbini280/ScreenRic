@@ -14,7 +14,8 @@ try:
 except (ImportError, ValueError) as e:
     raise RuntimeError("Il manque PyGObject ou GStreamer. Installe-les avec : sudo apt install "
                        "python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire "
-                       "gstreamer1.0-plugins-good gstreamer1.0-plugins-bad") from e
+                       "gstreamer1.0-plugins-good gstreamer1.0-plugins-bad "
+                       "gstreamer1.0-plugins-ugly") from e
 
 from . import BITRATES
 
@@ -154,6 +155,17 @@ class Portal:
             self.session = None
 
 
+def encoder(bitrate):
+    """x264 est quatre à cinq fois plus rapide qu'OpenH264. Trop lent, l'encodeur perd des images :
+    la vidéo se fige par moments."""
+    if Gst.ElementFactory.find("x264enc"):
+        quality = {BITRATES["light"]: 27, BITRATES["sharp"]: 19}.get(bitrate, 23)
+        return (f"x264enc speed-preset=ultrafast pass=qual quantizer={quality} bitrate={bitrate * 3 // 1000} "
+                f"vbv-buf-capacity=2000 key-int-max={FPS * 2}")
+    return (f"openh264enc usage-type=screen complexity=low rate-control=bitrate bitrate={bitrate} "
+            f"gop-size={FPS * 2} slice-mode=auto multi-thread={min(4, os.cpu_count() or 1)}")
+
+
 class Segment(QObject):
     """Un fichier Matroska : une piste vidéo, puis une piste par source sonore."""
     done = Signal(str)  # message d'erreur, ou ""
@@ -165,8 +177,9 @@ class Segment(QObject):
             f"{video} ! queue ! videocrop name=crop ! videoconvert ! videoscale add-borders=true ! videorate "
             f"! capsfilter name=size caps=video/x-raw,format=I420,framerate={FPS}/1 "
             "! queue max-size-buffers=60 max-size-bytes=0 max-size-time=0 "
-            "! openh264enc usage-type=screen complexity=low rate-control=bitrate "
-            f"bitrate={bitrate} gop-size={FPS * 2} ! h264parse ! queue ! mux.video_0 "
+            f"! {encoder(bitrate)} ! h264parse "
+            # Large réserve : un son ou un disque qui s'arrête un moment ne fige pas l'image.
+            "! queue max-size-time=30000000000 max-size-bytes=0 max-size-buffers=0 ! mux.video_0 "
             "matroskamux name=mux ! filesink name=out ")
         for i, (source, channels) in enumerate(audio):
             desc += (f"{source} ! queue max-size-time=3000000000 max-size-bytes=0 max-size-buffers=0 "

@@ -21,13 +21,18 @@ nettoyer ton micro sans abîmer le reste.
 - **Enregistrer** l'écran, une fenêtre ou une zone que tu traces, avec le micro, le son du PC et ta webcam dans une bulle.
 - **Garder la main** avec une petite barre flottante : pause, reprise, arrêt.
 - **Monter** : couper, supprimer, raccourcir, déplacer, annuler. Tes fichiers d'origine restent intacts.
-- **Améliorer ta voix** en un clic : moins de bruit de fond, plus de clarté, un volume régulier.
+- **Ne garder que ta voix** : un bouton retire le ventilateur, la rue ou le clavier derrière toi, puis égalise le volume.
 - **Habiller** : titres animés (27 animations), 44 styles de texte, 31 étiquettes prêtes, 14 bandeaux d’interview, dégradés, 110 polices libres (et les tiennes),
   contours, étiquettes, cartons, photos.
 - **Enchaîner** : 66 transitions entre les morceaux, montrées à l'écran comme dans la vidéo finale.
 - **Travailler le son** : musique, volume et fondus tirés à la souris, micro et son du PC réglés à part.
 - **Suivre le rythme** : les temps de la musique sont trouvés tout seuls, et les coupes se calent dessus.
-- **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
+- **Voix off** : tape un texte, ou choisis ceux de la vidéo, et ta voix clonée ou une voix prête le lit pendant que les phrases s'affichent.
+  Tout se passe sur ton ordinateur, sans autre logiciel ni compte. Au premier démarrage, ScreenRic
+  télécharge tout seul ce qu'il faut (environ 700 Mo, une seule fois). Le modèle de voix interdit l'usage commercial.
+- **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16, très nette ou plus légère.
+- **Compresser** n'importe quelle vidéo ou image de ton ordinateur : trois choix, le poids annoncé avant, et une copie plus légère.
+  L'original n'est jamais touché.
 
 ![Accueil de ScreenRic](docs/home.png)
 

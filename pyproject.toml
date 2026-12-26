@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "screenric"
-version = "0.3.0"
+version = "0.4.0"
 description = "Light screen recorder with a built-in editor: microphone, computer sound, webcam, titles, transitions."
 readme = "README.md"
 license = "MIT"
@@ -27,8 +27,10 @@ screenric = "screenric.__main__:main"
 packages = ["screenric", "screenric.capture", "screenric.ui"]
 
 [tool.setuptools.package-data]
-"screenric" = ["fonts/*"]
+"screenric" = ["fonts/*", "engine/*", "voices/*"]
 "screenric.ui" = ["*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+faulthandler_timeout = 120  # a stuck test shows where it is, then stops
+faulthandler_exit_on_timeout = true

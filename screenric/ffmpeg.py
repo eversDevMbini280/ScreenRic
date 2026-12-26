@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from functools import lru_cache
 
 try:
@@ -16,6 +17,10 @@ FLAGS = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 class FFmpegError(RuntimeError):
     pass
+
+
+class Cancelled(Exception):
+    """Travail abandonné : son résultat n'est plus utile."""
 
 
 @lru_cache
@@ -41,6 +46,27 @@ def output(line):
     if p.returncode:
         raise FFmpegError(p.stderr.decode(errors="replace").strip()[-800:])
     return p.stdout
+
+
+def follow(line, seconds, progress, cancelled):
+    """Exécute une commande qui contient « -progress pipe:1 », en suivant son avancement."""
+    with tempfile.TemporaryFile() as log:
+        p = subprocess.Popen(line, stdout=subprocess.PIPE, stderr=log, text=True, **FLAGS)
+        try:
+            for said in p.stdout:
+                if cancelled():
+                    raise Cancelled
+                key, _, value = said.strip().partition("=")
+                if key == "out_time_us" and value.lstrip("-").isdigit():
+                    progress(min(1.0, max(0.0, int(value) / 1e6 / seconds)))
+            if p.wait():
+                log.seek(0)
+                raise FFmpegError(log.read().decode(errors="replace").strip()[-800:])
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            p.stdout.close()
 
 
 def probe(path):

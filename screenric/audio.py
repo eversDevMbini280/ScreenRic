@@ -12,7 +12,7 @@ from contextlib import suppress
 
 import numpy as np
 
-from . import ffmpeg
+from . import denoise, ffmpeg
 
 RATE = 48000
 MARGIN = 300_000_000  # octets à laisser libres quoi qu'il arrive
@@ -34,9 +34,10 @@ def noise_floor(track):
 
 
 def voice_filter(v, floor):
-    """Chaîne FFmpeg pour la voix. Chaque réglage va de 0 à 100 ; `floor` : bruit mesuré (dB)."""
+    """Chaîne FFmpeg pour la voix. Chaque réglage va de 0 à 100 ; `floor` : bruit mesuré (dB),
+    ou None si le bruit est déjà enlevé."""
     chain, gate = ["highpass=f=80"], ""
-    if v["noise"]:
+    if v["noise"] and floor is not None:
         # Au-delà de -35 dB, ce qu'on prend pour du bruit est sans doute de la voix.
         reduction, floor = v["noise"] * 0.3, min(max(floor, -75), -35)
         chain.append(f"afftdn=nr={max(reduction, 0.1):.1f}:nf={floor + 4:.1f}")
@@ -63,6 +64,21 @@ def _key(path):
     return hashlib.md5(path.encode()).hexdigest()[:10]
 
 
+def _polish(raw, clean, voice, target, seconds):
+    """Voix nettoyée par DeepFilterNet, puis réglée. Avant 100, il reste un peu du son d'origine."""
+    _require_space(target.parent.parent, seconds, 1)
+    tmp = target.with_suffix(".tmp")
+    kept = 10 ** (-voice["noise"] * 0.6 / 20) if voice["noise"] < 100 else 0.0
+    sound = ("-f", "s16le", "-ar", RATE, "-ac", 1, "-i")
+    try:
+        ffmpeg.run(*sound, clean, *sound, raw, "-filter_complex",
+                   f"[0]volume={1 - kept:.5f}[a];[1]volume={kept:.5f}[b];[a][b]amix=inputs=2:normalize=0,"
+                   + voice_filter(voice, None), "-ac", 1, "-ar", RATE, "-f", "s16le", tmp)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _decode(path, stream, channels, target, seconds, extra=""):
     if target.exists():
         return
@@ -79,10 +95,11 @@ def _decode(path, stream, channels, target, seconds, extra=""):
         tmp.unlink(missing_ok=True)
 
 
-def prepare(project):
-    """Décode ce qui manque et renvoie les pistes prêtes à mixer. Appel bloquant."""
+def prepare(project, progress=lambda f: None, cancelled=lambda: False):
+    """Décode ce qui manque et renvoie les pistes prêtes à mixer. Appel bloquant.
+    `progress` suit le nettoyage de la voix, le seul travail long."""
     with _cache_lock:
-        return _prepare(project)
+        return _prepare(project, progress, cancelled)
 
 
 def clear_cache(project):
@@ -94,11 +111,12 @@ def clear_cache(project):
             _cache_lock.release()
 
 
-def _prepare(project):
+def _prepare(project, progress, cancelled):
     cache = project.folder / "cache"
     tracks, used = {}, set()
     voice = project.voice
-    tag = hashlib.md5(json.dumps(voice, sort_keys=True).encode()).hexdigest()[:8]
+    pure = bool(voice["noise"]) and denoise.ready()
+    tag = hashlib.md5(json.dumps([voice, pure], sort_keys=True).encode()).hexdigest()[:8]
     for i, source in enumerate(project.sources):
         for stream, name in enumerate(source.tracks):
             channels = 1 if name == "mic" else 2
@@ -107,18 +125,24 @@ def _prepare(project):
             track = _open(target, channels)
             if name == "mic" and voice["enabled"] and len(track):
                 target = cache / f"s_{_key(source.path)}_voice_{tag}.raw"
-                if not target.exists():
+                if not target.exists() and pure:
+                    raw, clean = cache / f"s_{_key(source.path)}_mic.raw", cache / f"s_{_key(source.path)}_clean.raw"
+                    if not clean.exists():
+                        _require_space(project.folder, source.duration, 1)
+                        denoise.clean(track, clean, progress, cancelled)
+                    _polish(raw, clean, voice, target, source.duration)
+                elif not target.exists():
                     _decode(project.path(source.path), stream, channels, target,
                             source.duration, voice_filter(voice, noise_floor(track)))
                 track = _open(target, channels)
                 used.add(target.name)
             tracks[(i, name)] = track
     for m in project.music:
-        if m.track != "music":
+        if m.source >= 0:
             continue  # son séparé : déjà décodé avec sa vidéo
         target = cache / f"m_{_key(m.path)}.raw"
         _decode(project.path(m.path), 0, 2, target, m.length)
-        tracks[("music", m.path)] = _open(target, 2)
+        tracks[m.key] = _open(target, 2)
     # Les anciens essais de réglage de voix prendraient vite beaucoup de place.
     for old in cache.glob("s_*_voice_*.raw"):
         if old.name not in used:
@@ -182,7 +206,7 @@ def render(project, tracks, start, count):
                      mix[name] * (volume / 100) ** 2, fade_in, fade_out)
     end = round(project.duration * RATE)
     for m in project.music:
-        track = tracks.get(("music", m.path) if m.track == "music" else (m.source, m.track))
+        track = tracks.get(m.key)
         a = round(m.start * RATE)
         n = min(round(m.duration * RATE), end - a)
         if track is None or n <= 0 or a >= start + count or a + n <= start:
