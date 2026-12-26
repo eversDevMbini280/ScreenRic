@@ -6,10 +6,10 @@ from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from screenric import denoise, extras, voice
+from screenric import denoise, extras, ffmpeg, voice
 from screenric.project import Text
 from screenric.ui import theme
-from screenric.ui.editor import Editor, ExportDialog
+from screenric.ui.editor import CompressDialog, Editor, ExportDialog
 from screenric.ui.main import MainWindow
 
 
@@ -92,6 +92,94 @@ def test_voice_and_export_dialog(editor, monkeypatch, tmp_path):
     dialog.start()
     wait(lambda: dialog.task is None, 30)
     assert target.exists(), dialog.info.text()
+
+
+def test_the_export_can_be_lighter(editor, monkeypatch, tmp_path):
+    sizes = []
+    dialog = ExportDialog(editor, editor._copy())
+    for i in (0, 2):
+        dialog.weight.group.button(i).click()
+        assert dialog.go.text() == "Exporter"
+        target = tmp_path / f"final{i}.mp4"
+        monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", lambda *a, t=target: (str(t), ""))
+        dialog.go.click()
+        wait(lambda: dialog.task is None, 30)
+        assert dialog.go.text() == "Voir la vidéo" and "Ko" in dialog.info.text()
+        sizes.append(target.stat().st_size)
+    assert sizes[1] < sizes[0]
+
+
+def test_compress_a_file_from_the_home_page(qt, monkeypatch, tmp_path):
+    source = tmp_path / "vacances.mov"
+    ffmpeg.run("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast",
+               "-crf", 5, source)
+    before = source.read_bytes()
+    asked = []
+
+    def save(_parent, _title, default, _kinds):
+        asked.append(default)
+        return default, ""
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getOpenFileName", lambda *a: (str(source), ""))
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", save)
+    dialog = CompressDialog(None)
+    assert not dialog.go.isEnabled()
+    dialog.pick.click()
+    wait(lambda: "Environ" in dialog.guess.text(), 30)
+    assert "vacances.mov" in dialog.name.text()
+    dialog.level.group.button(2).click()
+    assert "Calcul" in dialog.guess.text()
+    wait(lambda: "Environ" in dialog.guess.text(), 30)
+    dialog.go.click()
+    assert not dialog.pick.isEnabled()
+    wait(lambda: dialog.task is None, 30)
+    copy = tmp_path / "vacances - léger.mp4"
+    assert asked == [str(copy)] and copy.stat().st_size < len(before)
+    assert "% de moins" in dialog.info.text() and dialog.go.text() == "Voir la copie"
+    assert source.read_bytes() == before
+    dialog.level.group.button(1).click()
+    assert dialog.go.text() == "Compresser" and not dialog.info.text()
+    dialog.load(str(tmp_path / "recording.json"))
+    wait(lambda: "ni une vidéo" in dialog.name.text())
+    assert not dialog.go.isEnabled()
+
+
+def test_the_top_of_the_home_page_fits_the_smallest_window(qt, monkeypatch, tmp_path):
+    folder = tmp_path / "2026-01-02_10-00-00"
+    folder.mkdir()
+    (folder / "recording.json").write_text("{}")
+    monkeypatch.setattr("screenric.ui.home.library", lambda: tmp_path)
+    window = MainWindow()
+    window.resize(window.minimumSize())
+    window.show()
+    home = window.home
+    row = (home.update_button, home.installing, home.compress, home.remove, home.open)
+    for chosen in (False, True):
+        if chosen:
+            home.list.setCurrentRow(0)
+        for update in (False, True):
+            home.show_installing("Installation de la voix en pause", "")
+            if update:
+                home.show_update("Téléchargement 100 %")
+            pause(50)
+            assert all(w.width() >= w.sizeHint().width() for w in row if w.isVisible()), (chosen, update)
+            assert home.compress.isVisible()
+        home.update_button.hide()
+    window.close()
+
+
+def test_a_compression_can_be_cancelled(qt, monkeypatch, tmp_path):
+    source, copy = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    ffmpeg.run("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=10", "-c:v", "libx264", "-preset", "ultrafast",
+               source)
+    monkeypatch.setattr("screenric.ui.editor.QFileDialog.getSaveFileName", lambda *a: (str(copy), ""))
+    dialog = CompressDialog(None)
+    dialog.load(str(source))
+    wait(lambda: dialog.go.isEnabled(), 10)
+    dialog.go.click()
+    dialog.close_button.click()
+    wait(lambda: dialog.task is None, 30)
+    assert dialog.info.text() == "Compression annulée." and not copy.exists()
+    assert [p.name for p in tmp_path.glob("*partiel*")] == []
 
 
 def test_the_voice_cleaner_installs_itself_then_is_used(editor, monkeypatch, shop, tmp_path):

@@ -56,6 +56,7 @@ got, and any message printed by `python -m screenric`.
 | `screenric/extras.py`, `ui/download.py` | The big files ScreenRic downloads by itself at the first start |
 | `screenric/titles.py`, `transitions.py` | Title animations and transitions, for preview and export |
 | `screenric/export.py` | The final MP4 |
+| `screenric/compress.py` | A lighter copy of any video or picture |
 | `screenric/capture/linux.py` | Recording through the desktop portal, PipeWire and GStreamer |
 | `screenric/capture/generic.py` | Recording on Windows and macOS, needs real-world testing |
 | `screenric/ui/` | Home, area selection, floating bar, editor, timeline |

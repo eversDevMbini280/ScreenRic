@@ -45,7 +45,9 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 - **Add titles** with 27 animations, 44 text styles, 31 ready-made labels, 14 interview banners (lower thirds), gradients and 110 free fonts, plus your own. Drag them anywhere on the video.
 - **Add** music, photos, title cards and other videos.
 - **Shape the sound** by dragging volume and fades straight on the timeline.
-- **Export** to MP4 in the original size, Full HD or vertical 9:16.
+- **Export** to MP4 in the original size, Full HD or vertical 9:16, as sharp or as light as you like.
+- **Compress** any video or picture of your computer: pick one of three levels, see the expected size first, and
+  get a lighter copy. The original is never touched.
 
 ### Voice-over: type a text, it is read aloud
 

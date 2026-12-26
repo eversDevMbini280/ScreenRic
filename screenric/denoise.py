@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .extras import Extra
-from .ffmpeg import FLAGS
+from .ffmpeg import FLAGS, Cancelled
 
 RATE = 48000
 VERSION = "0.5.6"
@@ -34,10 +34,6 @@ PART = 60 * RATE  # un long son est nettoyé par morceaux, plusieurs à la fois
 LEAD = 2 * RATE  # le programme écoute un peu avant pour reconnaître le bruit
 TAIL = RATE // 10  # il rend un son plus court de 30 ms : on lui en donne plus
 BLEND = RATE // 50  # raccord entre deux morceaux
-
-
-class Cancelled(Exception):
-    pass
 
 
 class Broken(OSError):

@@ -9,20 +9,20 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
                                QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import audio, beats, denoise, transitions
+from .. import audio, beats, compress, denoise, transitions
+from ..compress import PHOTOS
 from ..export import FORMATS, Cancelled, export
 from ..ffmpeg import FFmpegError
 from ..project import Project, Text
 from ..titles import draw_png
 from . import download, theme
 from .glass import Backdrop, Dialog, Glass, Menu, Select, tell
-from .panels import CalmSlider, CutPage, SoundPage, TextPage, VoicePage, label
+from .panels import CalmSlider, CutPage, Segments, SoundPage, TextPage, VoicePage, label
 from .preview import Player, Preview
 from .tasks import Task, run
 from .timeline import Headers, Timeline, thumbnails
 
 AUDIO_FILES = "Sons (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;Tous les fichiers (*)"
-PHOTOS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 VIDEO_FILES = "Vidéos et photos (*.mp4 *.mkv *.webm *.mov *.avi *.png *.jpg *.jpeg *.webp *.bmp);;Tous les fichiers (*)"
 
 
@@ -860,54 +860,48 @@ class Editor(Backdrop):
         ExportDialog(self, self._copy()).exec()
 
 
-class ExportDialog(Dialog):
-    def __init__(self, parent, project):
-        super().__init__(parent, "Exporter la vidéo")
-        self.project, self.task, self.cancel, self.output = project, None, False, None
+class Job(Dialog):
+    """Boîte qui fabrique un fichier : avancement, annulation, puis accès au résultat."""
+    DOING, CANCELLED = "", ""
+
+    def __init__(self, parent, title, action, seen):
+        super().__init__(parent, title)
+        self.task, self.cancel, self.output, self.choices = None, False, None, ()
+        self.action, self.seen = action, seen
         self.setMinimumWidth(480)
-        box = self.box
-        box.addWidget(QLabel("Format"))
-        self.format = Select("Format")
-        for key, text in FORMATS.items():
-            self.format.addItem(text, key)
-        box.addWidget(self.format)
-        self.sharpen = QCheckBox("Améliorer la netteté de l'image")
-        box.addWidget(self.sharpen)
-        box.addWidget(label("Réduit le grain et rend les contours plus nets. L'export est plus long.",
-                            "muted"))
         self.progress = QProgressBar(maximum=1000, textVisible=False, visible=False)
-        box.addWidget(self.progress)
         self.info = label("", "muted")
-        box.addWidget(self.info)
+        self.close_button = button("Fermer", clicked=self.reject)
+        self.go = button(action, None, "primary", clicked=self.start)
+        self.go.setDefault(True)
+
+    def finish_layout(self, *choices):
+        """`choices` : ce qui ne change plus pendant le travail."""
+        self.choices = choices
+        self.box.addWidget(self.progress)
+        self.box.addWidget(self.info)
         row = QHBoxLayout()
         row.addStretch()
-        self.close_button = button("Fermer", clicked=self.reject)
-        self.go = button("Exporter", None, "primary", clicked=self.start)
-        self.go.setDefault(True)
         row.addWidget(self.close_button)
         row.addWidget(self.go)
-        box.addLayout(row)
+        self.box.addLayout(row)
 
-    def start(self):
-        if self.output:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output)))
-            return
-        default = Path(folder_of(QStandardPaths.MoviesLocation)) / f"{self.project.folder.name}.mp4"
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la vidéo", str(default), "MP4 (*.mp4)")
-        if not path:
-            return
-        path = Path(path)
-        path = path if path.suffix.lower() == ".mp4" else path.with_name(path.name + ".mp4")
-        for w in (self.format, self.sharpen, self.go):
+    def _forget(self):
+        """Un autre choix : le résultat affiché ne compte plus."""
+        self.output = None
+        self.go.setText(self.action)
+        self.info.setText("")
+        self.progress.hide()
+
+    def begin(self, work):
+        for w in (*self.choices, self.go):
             w.setEnabled(False)
         self.close_button.setText("Annuler")
         self.progress.setValue(0)
         self.progress.show()
-        self.info.setText("Export en cours…")
+        self.info.setText(self.DOING)
         self.cancel = False
-        fmt, sharpen = self.format.currentData(), self.sharpen.isChecked()
-        self.task = Task(lambda t: export(self.project, path, fmt, sharpen, draw_png,
-                                          t.report, lambda: self.cancel))
+        self.task = Task(work)
         self.task.progress.connect(lambda f: self.progress.setValue(round(f * 1000)))
         self.task.done.connect(self._done)
         self.task.failed.connect(self._failed)
@@ -916,21 +910,20 @@ class ExportDialog(Dialog):
     def _finish(self):
         self.task = None
         self.close_button.setText("Fermer")
-        for w in (self.format, self.sharpen, self.go):
+        for w in (*self.choices, self.go):
             w.setEnabled(True)
 
     def _done(self, output):
         self._finish()
         self.output = output
         self.progress.setValue(1000)
-        self.info.setText(f"Vidéo enregistrée : {output}")
-        self.go.setText("Voir la vidéo")
+        self.info.setText(self.result(output))
+        self.go.setText(self.seen)
 
     def _failed(self, error):
         self._finish()
         self.progress.hide()
-        self.info.setText("Export annulé." if isinstance(error, Cancelled)
-                          else f"L'export a échoué : {error}")
+        self.info.setText(self.CANCELLED if isinstance(error, Cancelled) else self.trouble(error))
 
     def reject(self):
         if self.task:
@@ -938,3 +931,145 @@ class ExportDialog(Dialog):
             self.info.setText("Annulation…")
         else:
             super().reject()
+
+    def show_output(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output)))
+
+
+class ExportDialog(Job):
+    DOING, CANCELLED = "Export en cours…", "Export annulé."
+
+    def __init__(self, parent, project):
+        super().__init__(parent, "Exporter la vidéo", "Exporter", "Voir la vidéo")
+        self.project = project
+        box = self.box
+        box.addWidget(QLabel("Format"))
+        self.format = Select("Format")
+        for key, text in FORMATS.items():
+            self.format.addItem(text, key)
+        box.addWidget(self.format)
+        box.addWidget(QLabel("Poids de la vidéo"))
+        self.weight = Segments([level.name for level in compress.LEVELS.values()])
+        box.addWidget(self.weight)
+        box.addWidget(label("« Légère » s'envoie plus facilement, avec une image un peu moins fine.", "muted"))
+        self.sharpen = QCheckBox("Améliorer la netteté de l'image")
+        box.addWidget(self.sharpen)
+        box.addWidget(label("Réduit le grain et rend les contours plus nets. L'export est plus long.",
+                            "muted"))
+        self.finish_layout(self.format, self.weight, self.sharpen)
+        for changed in (self.format.currentIndexChanged, self.weight.picked, self.sharpen.toggled):
+            changed.connect(lambda _v: self._forget())
+
+    def start(self):
+        if self.output:
+            self.show_output()
+            return
+        default = Path(folder_of(QStandardPaths.MoviesLocation)) / f"{self.project.folder.name}.mp4"
+        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la vidéo", str(default), "MP4 (*.mp4)")
+        if not path:
+            return
+        path = Path(path)
+        path = path if path.suffix.lower() == ".mp4" else path.with_name(path.name + ".mp4")
+        fmt, sharpen = self.format.currentData(), self.sharpen.isChecked()
+        weight = list(compress.LEVELS)[self.weight.group.checkedId()]
+        self.begin(lambda t: export(self.project, path, fmt, sharpen, draw_png, t.report,
+                                    lambda: self.cancel, weight))
+
+    def result(self, output):
+        return f"Vidéo enregistrée ({theme.weight(output.stat().st_size)}) : {output}"
+
+    def trouble(self, error):
+        return f"L'export a échoué : {error}"
+
+
+class CompressDialog(Job):
+    """Une copie plus légère de n'importe quelle vidéo ou image de l'ordinateur."""
+    DOING, CANCELLED = "Compression en cours…", "Compression annulée."
+
+    def __init__(self, parent):
+        super().__init__(parent, "Compresser une vidéo ou une image", "Compresser", "Voir la copie")
+        self.source, self.guesses = None, {}
+        self.pick = button("Choisir un fichier", "folder", clicked=self.choose)
+        self.name = label("L'original n'est jamais modifié : ScreenRic crée une copie plus légère.", "muted")
+        self.level = Segments([level.name for level in compress.LEVELS.values()])
+        self.level.set(1)
+        self.level.picked.connect(lambda _i: self._level_changed())
+        self.guess = label("", "muted")
+        for w in (self.pick, self.name, self.level, self.guess):
+            self.box.addWidget(w)
+        self.finish_layout(self.pick, self.level)
+        self.go.setEnabled(False)
+
+    def key(self):
+        return list(compress.LEVELS)[self.level.group.checkedId()]
+
+    def choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choisir une vidéo ou une image",
+                                              folder_of(QStandardPaths.MoviesLocation), VIDEO_FILES)
+        if path:
+            self.load(path)
+
+    def load(self, path):
+        self._forget()
+        self.source, self.guesses = None, {}
+        self.go.setEnabled(False)
+        self.guess.setText("")
+        self.name.setText("Lecture du fichier…")
+        self.wanted = path
+
+        def done(source):
+            if self.wanted == path:
+                self.source = source
+                self.name.setText(f"{source.path.name} : {theme.weight(source.weight)}")
+                self.go.setEnabled(True)
+                self._guess()
+
+        def failed(error):
+            if self.wanted == path:
+                self.name.setText(str(error))
+        run(lambda _t: compress.look(path), done, failed)
+
+    def _level_changed(self):
+        self._forget()
+        self._guess()
+
+    def _guess(self):
+        """Le poids attendu, calculé à côté pendant que la boîte reste utilisable."""
+        source, key = self.source, self.key()
+        if not source:
+            return
+        if key in self.guesses:
+            size = self.guesses[key]
+            self.guess.setText("Poids difficile à prévoir." if size is None else
+                               "Ce fichier est déjà léger : essaie un choix plus léger." if size >= source.weight
+                               else f"Environ {theme.weight(size)} au lieu de {theme.weight(source.weight)}.")
+            return
+        self.guess.setText("Calcul du poids…")
+
+        def found(size):
+            if self.source is source:
+                self.guesses[key] = size
+                if self.key() == key:
+                    self._guess()
+        run(lambda _t: compress.estimate(source, key), found, lambda _e: found(None))
+
+    def start(self):
+        if self.output:
+            self.show_output()
+            return
+        source, key = self.source, self.key()
+        default = source.path.with_name(f"{source.path.stem} - léger{source.suffix}")
+        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la copie", str(default), f"*{source.suffix}")
+        if not path:
+            return
+        path = Path(path)
+        path = path if path.suffix.lower() == source.suffix else path.with_name(path.name + source.suffix)
+        self.begin(lambda t: compress.compress(source, key, path, t.report, lambda: self.cancel))
+
+    def result(self, output):
+        size = output.stat().st_size
+        return (f"{theme.weight(size)} au lieu de {theme.weight(self.source.weight)}, soit "
+                f"{round(100 * (1 - size / self.source.weight))} % de moins : {output}")
+
+    def trouble(self, error):
+        return str(error) if isinstance(error, compress.CompressError) else f"La compression a échoué : {error}"

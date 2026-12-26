@@ -141,7 +141,7 @@ class Mark(QLabel):
 
 
 class Home(Backdrop):
-    open_clicked, trash_clicked, update_clicked = Signal(), Signal(), Signal()
+    open_clicked, trash_clicked, update_clicked, compress_clicked = Signal(), Signal(), Signal(), Signal()
 
     def __init__(self):
         super().__init__()
@@ -253,6 +253,9 @@ class Home(Backdrop):
         self.installing.setWordWrap(False)
         self.installing.hide()
         head.addWidget(self.installing)
+        self.compress = button("Compresser", "compress", None, "Rendre une vidéo ou une image plus légère",
+                               self.compress_clicked.emit)
+        head.addWidget(self.compress)
         head.addWidget(self.remove)
         head.addWidget(self.open)
         column.addLayout(head)
@@ -284,6 +287,12 @@ class Home(Backdrop):
         chosen = bool(self.list.selectedItems())
         self.remove.setVisible(chosen)
         self.open.setVisible(chosen)
+        self._make_room()
+
+    def _make_room(self):
+        """Tout doit tenir en haut de la plus petite fenêtre."""
+        self.compress.setText("" if self.list.selectedItems() else "Compresser")
+        self.installing.setVisible(bool(self.installing.text()) and self.update_button.isHidden())
 
     def set_state(self, state):
         """Pendant un enregistrement, seuls Pause et Arrêter restent actifs."""
@@ -294,14 +303,14 @@ class Home(Backdrop):
                             and (key != "system" or capture.SYSTEM_SOUND))
         for b in (*self.quality.buttons(), *self.area.buttons()):
             b.setEnabled(idle)
-        for w in (self.list, self.open, self.remove):
+        for w in (self.list, self.open, self.remove, self.compress):
             w.setEnabled(idle)
         self.update_button.setEnabled(idle and not self.updating)
 
     def show_installing(self, text, tip):
         self.installing.setText(text)
         self.installing.setToolTip(tip)
-        self.installing.setVisible(bool(text))
+        self._make_room()
 
     updating = False
 
@@ -312,6 +321,7 @@ class Home(Backdrop):
         self.update_button.setToolTip(tip)
         self.update_button.setEnabled(not busy)
         self.update_button.show()
+        self._make_room()
 
     def selected(self):
         items = self.list.selectedItems()

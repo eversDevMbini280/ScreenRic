@@ -149,6 +149,7 @@ SHAPES = {
     "wipe": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M14 5L9 19"/>',
     "shape": '<path d="M12 19C2 12 6 5 12 9c6-4 10 3 0 10z"/>',
     "camera": '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20M11 8.5v5M8.5 11h5"/>',
+    "compress": '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
 }
 
@@ -204,3 +205,12 @@ def spoken_date(name):
     days = (datetime.now().date() - when.date()).days
     day = {0: "Aujourd'hui", 1: "Hier"}.get(days, when.strftime("%d/%m/%Y"))
     return f"{day} à {when:%Hh%M}"
+
+
+def weight(size):
+    """1234567 octets -> « 1,2 Mo »."""
+    if size >= 1e9:
+        return f"{size / 1e9:.1f} Go".replace(".", ",")
+    if size >= 1e6:
+        return f"{size / 1e6:.{0 if size >= 1e7 else 1}f} Mo".replace(".", ",")
+    return f"{max(1, round(size / 1e3))} Ko"

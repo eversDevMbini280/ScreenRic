@@ -4,6 +4,8 @@ Light screen recorder with a built-in video editor.
 
 - **Voice-over:** in the editor, click "Voix off". Type a text, or choose the texts of the video, and a voice reads it: your own,
   cloned from a short sample, or one of four ready-made voices. Everything runs on your computer. No commercial use of these voices.
+- **Compress a video or a picture:** click "Compresser" on the home page. You see the expected size first, and the original is never
+  touched. The export window can also make a lighter video.
 - **Cleaner microphone:** "Améliorer ma voix" removes noise much better.
 - **Recordings that no longer freeze** on Ubuntu.
 - The first start downloads the voice tools (about 700 MB, once). You can use ScreenRic meanwhile.

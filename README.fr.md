@@ -30,7 +30,9 @@ nettoyer ton micro sans abîmer le reste.
 - **Voix off** : tape un texte, ou choisis ceux de la vidéo, et ta voix clonée ou une voix prête le lit pendant que les phrases s'affichent.
   Tout se passe sur ton ordinateur, sans autre logiciel ni compte. Au premier démarrage, ScreenRic
   télécharge tout seul ce qu'il faut (environ 700 Mo, une seule fois). Le modèle de voix interdit l'usage commercial.
-- **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16.
+- **Exporter** en MP4 : taille d'origine, Full HD ou vertical 9:16, très nette ou plus légère.
+- **Compresser** n'importe quelle vidéo ou image de ton ordinateur : trois choix, le poids annoncé avant, et une copie plus légère.
+  L'original n'est jamais touché.
 
 ![Accueil de ScreenRic](docs/home.png)
 

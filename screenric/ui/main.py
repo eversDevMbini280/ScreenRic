@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
 from .. import capture, updates
 from ..project import Project
 from . import download, theme
-from .editor import Editor
+from .editor import CompressDialog, Editor
 from .floating import ControlBar, WebcamBubble
 from .glass import confirm_delete, tell
 from .home import RESERVE, Home, free_space, library
@@ -38,6 +38,7 @@ class MainWindow(QMainWindow):
         self.home.record.stop_clicked.connect(self._stop)
         self.home.open_clicked.connect(self.open_selected)
         self.home.trash_clicked.connect(self.trash)
+        self.home.compress_clicked.connect(lambda: CompressDialog(self).exec())
         self.stack.addWidget(self.home)
         self.updater = updates.Updater(self, updates.kind())
         self.update_ready = False

@@ -18,7 +18,7 @@ def self_test(folder):
     sys.excepthook = lambda *e: (traceback.print_exception(*e, file=log), app.exit(1))
     app = QApplication(sys.argv[:1])
 
-    from screenric import capture, ffmpeg, titles, voice
+    from screenric import capture, compress, ffmpeg, titles, voice
     from screenric.export import export
     from screenric.project import Project, Text
     from screenric.ui import theme
@@ -54,6 +54,10 @@ def self_test(folder):
         assert info["duration"] > 2
         ffmpeg.run("-ss", 1, "-i", out, "-frames:v", 1, folder / "video.png")
         window.grab().save(str(folder / "home.png"))
+        for file in ("out.mp4", "home.png"):
+            source = compress.look(folder / file)
+            small = compress.compress(source, "light", folder / f"small{source.suffix}")
+            print("compression", file, source.weight, "->", small.stat().st_size, file=log)
         window.open_project(work)
         QTimer.singleShot(4000, lambda: (window.grab().save(str(folder / "editor.png")), print("OK", file=log), app.exit(0)))
     recorder.finished.connect(finished)
