@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDi
                                QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import fonts, labels, styles, titles, transitions, voice
+from .. import denoise, fonts, labels, styles, titles, transitions, voice
 from ..capture.sample import Microphone
 from ..project import Text
 from . import download, theme
@@ -1059,8 +1059,7 @@ class VoicePage(Page):
         self.retry.clicked.connect(self._show_trouble)
         for signal in (self.downloads.progress, self.downloads.ready, self.downloads.failed):
             signal.connect(self._show_trouble)
-        box.addStretch()
-        self.column.addWidget(self.trouble, 1)
+        self.column.addWidget(self.trouble)
         self.column.addWidget(self.stack, 1)
 
         box = self.card()
@@ -1181,9 +1180,13 @@ class VoicePage(Page):
         self.count.setText(f"{texts} texte{'s' * (texts > 1)} à lire. Chacun sera dit au moment où il s'affiche."
                            if texts else "Aucun texte sur la vidéo. Ajoutes-en avec le bouton « Texte ».")
         self.speak.setText("Annuler" if reading else "Lire")
-        self.speak.setEnabled(reading or not busy and bool(texts if titles else voice.sentence(self.text.toPlainText())))
-        self.create.setText("Annuler" if self.job == "create" else "Créer la voix")
-        self.create.setEnabled(self.job == "create" or not busy and bool(
+        self.speak.setEnabled(reading or not busy and voice.ready() and bool(
+            texts if titles else voice.sentence(self.text.toPlainText())))
+        # Sans le nettoyeur, installé en premier, la voix clonée garderait le bruit de la pièce.
+        early = denoise.supported() and not denoise.ready() and not voice.ready()
+        self.create.setText("Annuler" if self.job == "create" else "Installation en cours…" if early else
+                            "Créer la voix")
+        self.create.setEnabled(self.job == "create" or not busy and not early and bool(
             self.sample and not self.recorder and self.consent.isChecked()
             and self.name.text().strip() and self.said.toPlainText().strip()))
         for w in (self.listen, self.add):
@@ -1206,17 +1209,18 @@ class VoicePage(Page):
         self._update()
 
     def _show_trouble(self, *_):
-        """La page attend que la voix soit installée, et dit où cela en est."""
-        ready, work = voice.ready(), self.downloads
+        """Pendant que la voix s'installe, on prépare déjà son texte ou sa voix : seul « Lire » attend."""
+        ready, possible, work = voice.ready(), voice.engine().exists(), self.downloads
         self.trouble.setVisible(not ready)
-        self.stack.setVisible(ready)
-        self.rail.setEnabled(ready)
+        self.stack.setVisible(possible)
+        self.rail.setEnabled(possible)
+        self._update()
         if ready:
             return
-        possible = voice.engine().exists()
         self.trouble_text.setText(
             "Il manque une partie de ScreenRic. Installe-le de nouveau." if not possible else
-            work.error or "La voix s'installe toute seule, une seule fois. Tu peux continuer ton montage.")
+            work.error or f"Installation de la voix : {work.percent} %. Prépare déjà ton texte, "
+                          "« Lire » marchera à la fin.")
         self.installed.setValue(work.percent)
         self.installed.setVisible(possible and not work.error)
         self.retry.setVisible(possible and bool(work.error))

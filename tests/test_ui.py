@@ -1001,17 +1001,33 @@ def test_reading_can_be_cancelled_and_the_window_stays_alive(editor, voices, eng
     assert voices.note.text() == "Annulé." and not voices.sound and not voices.progress.isVisible()
 
 
-def test_the_page_waits_for_the_voice_to_be_installed(editor, voices, engine, shop, monkeypatch):
+def test_only_reading_waits_for_the_voice_to_be_installed(editor, voices, engine, shop, spoken, monkeypatch):
     monkeypatch.setattr(extras, "MODEL", shop.extras[0])
     editor.open_voice()
-    assert voices.trouble.isVisible() and voices.installed.isVisible() and not voices.stack.isVisible()
+    assert voices.trouble.isVisible() and voices.installed.isVisible() and "0 %" in voices.trouble_text.text()
+    assert voices.voices.isVisible() and voices.voices.isEnabled() and voices.text.isVisible()
+    voices.text.setPlainText("Bonjour à tous.")
+    assert not voices.speak.isEnabled()
+    QTest.mouseClick(voices.rail.group.button(voices.CREATE), Qt.LeftButton)
+    assert voices.record.isVisible() and voices.record.isEnabled()
+    monkeypatch.setattr("screenric.ui.panels.QFileDialog.getOpenFileName", lambda *a: (str(spoken), ""))
+    voices.choose.click()
+    monkeypatch.setattr(denoise, "supported", lambda: True)
+    voices.consent.setChecked(True)
+    assert not voices.create.isEnabled()  # le nettoyeur arrive en premier
+    monkeypatch.setattr(denoise, "supported", lambda: False)
+    voices.refresh()
+    voices.create.click()
+    wait(lambda: not voices.job)
+    assert voices.voices.currentText() == "Ma voix" and voices.text.isVisible()
     good, shop.files["un"] = shop.files["un"], b"autre"
     voices.downloads.start()
     wait(voices.retry.isVisible)
     assert "pas le bon" in voices.trouble_text.text()
     shop.files["un"] = good
     voices.retry.click()
-    wait(voices.stack.isVisible)
+    wait(lambda: voices.trouble.isHidden())
+    assert voices.speak.isEnabled() and voices.text.toPlainText() == "Bonjour à tous."
     voices.downloads.stop()
     voices.leave()
     assert editor.stack.currentIndex() == 0

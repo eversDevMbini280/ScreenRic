@@ -948,10 +948,10 @@ class ExportDialog(Job):
         for key, text in FORMATS.items():
             self.format.addItem(text, key)
         box.addWidget(self.format)
-        box.addWidget(QLabel("Poids de la vidéo"))
+        box.addWidget(QLabel("Compression"))
         self.weight = Segments([level.name for level in compress.LEVELS.values()])
         box.addWidget(self.weight)
-        box.addWidget(label("« Légère » s'envoie plus facilement, avec une image un peu moins fine.", "muted"))
+        box.addWidget(label("« Légère » prend le moins de place et s'envoie plus vite, avec une image un peu moins fine.", "muted"))
         self.sharpen = QCheckBox("Améliorer la netteté de l'image")
         box.addWidget(self.sharpen)
         box.addWidget(label("Réduit le grain et rend les contours plus nets. L'export est plus long.",
