@@ -1,10 +1,11 @@
 """Panneaux d'options du montage : texte, son d'un bloc, transition, voix off."""
 import math
 import tempfile
+import time
 from contextlib import suppress
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -1030,10 +1031,19 @@ SOUND_FILES = ("Sons et vidéos (*.wav *.mp3 *.ogg *.opus *.flac *.m4a *.aac *.m
                "Tous les fichiers (*)")
 
 
+def remaining(seconds):
+    """« : encore 2 minutes environ », arrondi : on ne promet pas la seconde."""
+    if seconds < 55:
+        return f" : encore {max(10, round(seconds / 10) * 10)} secondes environ"
+    minutes = max(1, round(seconds / 60))
+    return f" : encore {minutes} minute{'s' * (minutes > 1)} environ"
+
+
 class VoicePage(Page):
     """Voix off : lit un texte, ou ceux de la vidéo, avec la voix de l'utilisateur ou une voix prête."""
-    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic"), ("Mes voix", "speaker")), 460
-    READ, CREATE, MINE = 0, 1, 2
+    MENU, WIDTH = (("Lire un texte", "text"), ("Vitesse et ton", "beat"), ("Créer ma voix", "mic"),
+                    ("Mes voix", "speaker")), 460
+    READ, TUNE, CREATE, MINE = 0, 1, 2, 3
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -1042,6 +1052,9 @@ class VoicePage(Page):
         self.readings = {}  # (voix, textes de la vidéo ou non, textes) -> (son, quand chaque phrase y est dite)
         self.asked = self.sound = None  # ce qui est demandé, et le son qui y répond s'il existe déjà
         self.kept = set()  # les sons ajoutés à la vidéo
+        self.tries = 0  # numéro du dernier son réglé : le lecteur peut garder le précédent ouvert
+        self.begun = self.pace = None  # le début déjà prêt ; (instant, avancement) au premier signe de vie
+        self.left = ""  # le temps restant, en toutes lettres
         self.sample = self.recorder = None
         self.folder = tempfile.TemporaryDirectory(prefix="screenric-", ignore_cleanup_errors=True)
         self.title.setText("Voix off")
@@ -1083,7 +1096,7 @@ class VoicePage(Page):
         box.addWidget(self.show_text)
         self.count = label("", "muted")
         box.addWidget(self.count)
-        self.speak = QPushButton("Lire")
+        self.speak = QPushButton("Créer la voix off")
         self.speak.setProperty("role", "primary")
         self.speak.clicked.connect(self._speak)
         box.addWidget(self.speak)
@@ -1104,9 +1117,34 @@ class VoicePage(Page):
         box.addStretch()
 
         box = self.card()
+        self.speed = Level("Vitesse", 150, 70, lambda v: "normale" if v == 100 else f"{v / 100:.2f} ×".replace(".", ","))
+        self.tone = Level("Ton", 6, -6, lambda v: "normal" if not v else f"plus {'aigu' if v > 0 else 'grave'} ({v:+})")
+        self.life = Level("Intonation", 200, 0, lambda v: "naturelle" if v == 100 else
+                          "plus vivante" if v > 100 else "plus plate")
+        self.levels = {"voice_speed": (self.speed, 100), "voice_tone": (self.tone, 0), "voice_life": (self.life, 100)}
+        self.settings = QSettings("ScreenRic", "ScreenRic")
+        for key, (level, normal) in self.levels.items():  # les réglages restent d'une vidéo à l'autre
+            level.set(normal)
+            with suppress(TypeError, ValueError):
+                level.set(int(self.settings.value(key, normal)))
+            level.moved.connect(self._tune)
+            box.addWidget(level)
+        row = QHBoxLayout()
+        self.listen_tuned = QPushButton(theme.icon("play"), "Écouter")
+        self.listen_tuned.clicked.connect(self._listen)
+        self.plain = QPushButton("Voix normale", enabled=self._tuning() != (1, 0, 1), toolTip="Remettre les trois réglages à zéro")
+        self.plain.clicked.connect(self._untune)
+        row.addWidget(self.listen_tuned)
+        row.addWidget(self.plain)
+        box.addLayout(row)
+        box.addWidget(label("Voix monotone ? Monte l'intonation. Tout s'applique aussitôt, même au texte déjà lu.",
+                            "muted"))
+        box.addStretch()
+
+        box = self.card()
         self.name = QLineEdit("Ma voix", accessibleName="Nom de la voix", maxLength=60)
         box.addWidget(self.name)
-        box.addWidget(label("Lis cette phrase au micro, ou choisis un fichier de 3 à 20 secondes "
+        box.addWidget(label("Lis cette phrase au micro avec entrain : la voix gardera ton élan. Ou choisis un fichier de 3 à 20 secondes "
                             "et écris ce qu'on y entend.", "muted"))
         self.said = QPlainTextEdit(voice.SENTENCE, accessibleName="Phrase de l'échantillon", tabChangesFocus=True)
         self.said.setFixedHeight(68)
@@ -1145,6 +1183,7 @@ class VoicePage(Page):
         self.player = QMediaPlayer(self)
         self.player.setAudioOutput(QAudioOutput(self))
         self.player.playbackStateChanged.connect(self._heard)
+        self.retune = QTimer(self, singleShot=True, interval=300, timeout=self._replay)
         self.clock = QTimer(self, interval=200)
         self.clock.timeout.connect(self._tick)
         self.voices.currentIndexChanged.connect(self._update)
@@ -1197,7 +1236,7 @@ class VoicePage(Page):
         self.player.stop()
         if self.readings:
             self.note.setText("Déjà lu avec cette voix : écoute, puis ajoute." if asked in self.readings else
-                              "Cette voix n'a pas encore lu ce texte : clique sur « Lire »." if asked[2] else "")
+                              "Cette voix n'a pas encore lu ce texte : clique sur « Créer la voix off »." if asked[2] else "")
 
     def _update(self, *_):
         """Chaque bouton n'est actif que lorsqu'il sert."""
@@ -1212,7 +1251,7 @@ class VoicePage(Page):
         texts = len(self._titles())
         self.count.setText(f"{texts} texte{'s' * (texts > 1)} à lire. Chacun sera dit au moment où il s'affiche."
                            if texts else "Aucun texte sur la vidéo. Ajoutes-en avec le bouton « Texte ».")
-        self.speak.setText("Annuler" if reading else "Lire")
+        self.speak.setText("Annuler" if reading else "Créer la voix off")
         self.speak.setEnabled(reading or not busy and voice.ready() and bool(
             texts if titles else voice.sentence(self.text.toPlainText())))
         # Sans le nettoyeur, installé en premier, la voix clonée garderait le bruit de la pièce.
@@ -1226,7 +1265,7 @@ class VoicePage(Page):
             w.setEnabled(not reading)
         self.add.setEnabled(bool(self.sound) and not reading)
         self.add.setToolTip("Poser chaque lecture sous son texte" if titles else "Ajouter à la tête de lecture")
-        self.listen.setEnabled(not reading and self.voices.count() > 0)
+        self.listen.setEnabled(bool(self.begun) if reading else self.voices.count() > 0)
         for _row, *buttons in self.rows.values():
             for b in buttons:
                 b.setEnabled(not busy)
@@ -1284,7 +1323,7 @@ class VoicePage(Page):
         self.rail.set(self.READ)
 
     def _show_trouble(self, *_):
-        """Pendant que la voix s'installe, on prépare déjà son texte ou sa voix : seul « Lire » attend."""
+        """Pendant que la voix s'installe, on prépare déjà son texte ou sa voix : seule la lecture attend."""
         ready, possible, work = voice.ready(), voice.engine().exists(), self.downloads
         self.trouble.setVisible(not ready)
         self.stack.setVisible(possible)
@@ -1295,7 +1334,7 @@ class VoicePage(Page):
         self.trouble_text.setText(
             "Il manque une partie de ScreenRic. Installe-le de nouveau." if not possible else
             work.error or f"Installation de la voix : {work.percent} %. Prépare déjà ton texte, "
-                          "« Lire » marchera à la fin.")
+                          "« Créer la voix off » marchera à la fin.")
         self.installed.setValue(work.percent)
         self.installed.setVisible(possible and not work.error)
         self.retry.setVisible(possible and bool(work.error))
@@ -1336,10 +1375,25 @@ class VoicePage(Page):
         task.failed.connect(failed)
         task.start()
 
-    def _advance(self, fraction):
-        if fraction < 1:  # un texte court se lit d'un bloc : la barre reste alors en mouvement
+    def _advance(self, news):
+        """`news` : l'avancement, ou le fichier où écouter le début."""
+        if self.closed or self.job != "speak":
+            return
+        if isinstance(news, Path):
+            first, self.begun = not self.begun, news
+            self._drop_beginnings()
+            if first:
+                QTimer.singleShot(50, self, self._show_note)
+            self._update()
+        else:
             self.progress.setRange(0, 1000)
-            self.progress.setValue(round(fraction * 1000))
+            self.progress.setValue(round(news * 1000))
+            self.pace = self.pace or (time.monotonic(), news)
+            spent, done = time.monotonic() - self.pace[0], news - self.pace[1]
+            if spent > 3 and done > 0:
+                self.left = remaining(spent / done * (1 - news))
+        self.note.setText(f"La voix se prépare{self.left}. " + (
+            "Le début est prêt : tu peux l'écouter." if self.begun else "Tu peux continuer ton montage."))
 
     # ---- lire un texte -------------------------------------------------
     def _titles(self):
@@ -1358,14 +1412,22 @@ class VoicePage(Page):
         lines = [voice.sentence(x) for x in texts]
         self.progress.setRange(0, 0)
         self.progress.show()
-        self.note.setText("La voix lit le texte. Cela peut prendre quelques minutes. "
-                          "Tu peux continuer ton montage.")
+        self.player.setSource(QUrl())
+        self.begun, self.pace, self.left = None, None, ""
+        self._drop_beginnings()
+        self.note.setText("La voix se prépare. Tu peux continuer ton montage.")
 
         def work(task):
-            voice.speak(key, "\n".join(lines), target, task.report, lambda: self.cancelled)
+            def begun(sound):
+                with suppress(OSError):  # pouvoir écouter le début est un plus : la lecture continue sans
+                    path = Path(self.folder.name) / f"debut-{len(sound)}.wav"
+                    voice.save(path, sound)
+                    task.report(path)
+            voice.speak(key, "\n".join(lines), target, task.report, lambda: self.cancelled, begun)
             spans = [(text, *span) for text, span in zip(texts, voice.moments(target, lines), strict=True)]
-            if self.closed:  # le projet s'est fermé pendant les dernières secondes
+            if self.closed or self.cancelled:  # le projet s'est fermé, ou « Annuler », pendant les dernières secondes
                 target.unlink(missing_ok=True)
+                raise voice.Cancelled
             return spans
 
         def done(spans):
@@ -1376,12 +1438,25 @@ class VoicePage(Page):
             self.note.setText("C'est prêt. Écoute, puis ajoute : chaque lecture ira sous son texte." if titles
                               else "C'est prêt. Écoute, puis ajoute à la tête de lecture.")
         self._start("speak", work, done, self.note)
+        QTimer.singleShot(50, self, self._show_note)  # une fois la barre mise en place
+
+    def _drop_beginnings(self):
+        """Efface les débuts dépassés, sauf celui qu'on écoute."""
+        used = self.begun, Path(self.player.source().toLocalFile())
+        for old in Path(self.folder.name).glob("debut-*.wav"):
+            if old not in used:
+                with suppress(OSError):
+                    old.unlink()
+
+    def _show_note(self):
+        """Sur un petit écran, le temps restant serait caché sous les boutons."""
+        self.stack.widget(self.READ).ensureWidgetVisible(self.note, 0, 8)
 
     def _listen(self):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.stop()
             return
-        self._play(self.voices.currentData(), self.sound)
+        self._play(self.voices.currentData(), self.begun if self.job == "speak" else self.sound)
 
     def _listen_mine(self, key):
         again = self.heard == key
@@ -1389,13 +1464,47 @@ class VoicePage(Page):
         if not again:
             self._play(key, listed=True)
 
+    def _tuning(self):
+        """Les réglages de la voix, prêts pour voice.reshape."""
+        return self.speed.slider.value() / 100, self.tone.slider.value(), self.life.slider.value() / 100
+
+    def _tuned(self, sound, target):
+        """`sound` avec les réglages choisis, écrit dans `target` ; `sound` lui-même s'il n'y a rien à changer."""
+        if self._tuning() == (1, 0, 1):
+            return Path(sound)
+        voice.reshape(sound, target, *self._tuning())
+        return target
+
+    def _tune(self):
+        for key, (level, _normal) in self.levels.items():
+            self.settings.setValue(key, level.slider.value())
+        self.plain.setEnabled(self._tuning() != (1, 0, 1))
+        self.retune.start()
+
+    def _untune(self):
+        for level, normal in self.levels.values():
+            level.set(normal)
+
+    def _replay(self):
+        """Un réglage a bougé pendant l'écoute : on réécoute tout de suite avec."""
+        if self.player.playbackState() == QMediaPlayer.PlayingState and not self.listed:
+            self.player.stop()
+            self._listen()
+
     def _play(self, key, sound=None, listed=False):
         """Joue `sound`, ou sinon l'exemple de cette voix. `listed` : demandé depuis la liste."""
         self.listed = key if listed else None
         self.editor.player.pause()
         try:
             sound = sound or voice.sample_of(key)[0]
-        except voice.VoiceError as e:
+            if not listed:
+                self.tries += 1
+                self.player.setSource(QUrl())
+                for old in Path(self.folder.name).glob("essai-*.wav"):
+                    with suppress(OSError):
+                        old.unlink()
+                sound = self._tuned(sound, Path(self.folder.name) / f"essai-{self.tries}.wav")
+        except (voice.VoiceError, OSError) as e:
             self.note.setText(str(e))
             return
         self.player.setSource(QUrl.fromLocalFile(str(sound)))
@@ -1411,16 +1520,29 @@ class VoicePage(Page):
     def _heard(self, state):
         playing = state == QMediaPlayer.PlayingState
         self._mark(self.listed if playing else None)
-        self.listen.setIcon(theme.icon("stop" if playing else "play"))
-        self.listen.setText("Arrêter" if playing else "Écouter" if self.sound else "Écouter la voix")
-        self.listen.setToolTip("" if self.sound else "Entendre un exemple de cette voix")
+        for b in (self.listen, self.listen_tuned):
+            b.setIcon(theme.icon("stop" if playing else "play"))
+        self.listen_tuned.setText("Arrêter" if playing else "Écouter")
+        self.listen_tuned.setEnabled(self.listen.isEnabled())
+        reading = self.job == "speak"
+        self.listen.setText("Arrêter" if playing else "Écouter le début" if reading else
+                            "Écouter" if self.sound else "Écouter la voix")
+        self.listen.setToolTip("" if self.sound or reading else "Entendre un exemple de cette voix")
 
     def _add(self):
         self.player.stop()
         (_key, titles, _texts), (sound, spans) = self.asked, self.readings[self.asked]
-        if self.editor.read_texts(sound, spans) if titles else self.editor.add_voice(
-                sound, spans if self.show_text.isChecked() else ()):
-            self.kept.add(sound)
+        try:
+            tuned, speed = self._tuned(sound, self.editor.project.voice_file()), self._tuning()[0]
+        except OSError as e:
+            self.note.setText(f"Impossible d'enregistrer ce son. {e.strerror or ''}")
+            return
+        spans = [(text, begin / speed, end / speed) for text, begin, end in spans]
+        if self.editor.read_texts(tuned, spans) if titles else self.editor.add_voice(
+                tuned, spans if self.show_text.isChecked() else ()):
+            self.kept.add(tuned)
+        elif tuned != sound:
+            tuned.unlink(missing_ok=True)
 
     # ---- créer une voix ------------------------------------------------
     def _new_sample(self, path):

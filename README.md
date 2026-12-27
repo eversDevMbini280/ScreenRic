@@ -55,6 +55,9 @@ A small floating bar lets you pause, resume and stop. A webcam bubble can sit on
 - **Paste a script**: it is read in one go, and each sentence can show on screen while it is said.
 - **Or read the texts already on the video**, each one when it appears. A text stays on screen until its
   reading ends.
+- **Change its speed, its tone and its intonation** at once, even after the reading: a flat voice comes alive.
+- **Hear the beginning while the rest is prepared**: with a long text, the first sentences are ready early, and the
+  time left is shown.
 
 The voice-over lands on the timeline like any other sound, with its own volume and fades.
 

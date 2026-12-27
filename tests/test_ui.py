@@ -1,5 +1,6 @@
 """Parcours complet dans l'éditeur, sans écran."""
 import time
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
@@ -11,6 +12,7 @@ from screenric.project import Text
 from screenric.ui import theme
 from screenric.ui.editor import CompressDialog, Editor, ExportDialog
 from screenric.ui.main import MainWindow
+from screenric.ui.panels import remaining
 
 
 def pause(ms):
@@ -968,7 +970,7 @@ def test_the_texts_of_the_video_are_read_by_a_ready_voice(editor, voices, engine
     assert voices.count.text().startswith("2 textes") and not voices.remove.isEnabled()
     voices.speak.click()
     wait(lambda: voices.sound)
-    assert engine.asked()["text"] == "Mon nom, Ma fonction.\nFin."
+    assert engine.asked()["text"] == "Mon nom, Ma fonction. Fin."
     voices.add.click()
     last, first = editor.project.texts
     assert [m.start for m in editor.project.music] == [1.0, 4.0] and last.start == 4.0
@@ -1013,6 +1015,81 @@ def test_the_sound_follows_the_chosen_voice(editor, voices, engine):
     assert played() == "003.wav"
     voices.shutdown()
     assert [f.name for f in sorted((editor.project.folder / "voice").iterdir())] == ["001.wav"]
+
+
+def test_the_beginning_is_heard_before_the_end(editor, voices, engine):
+    voices.text.setPlainText(" ".join(f"Voici la phrase numéro {i}, elle est assez longue pour compter."
+                                      for i in range(1, 7)))
+    later = engine.folder / "attends la suite"
+    later.touch()
+    voices.speak.click()
+    assert voices.listen.text() == "Écouter le début" and not voices.listen.isEnabled()
+    wait(lambda: voices.begun)
+    assert "Le début est prêt" in voices.note.text() and voices.job and not voices.add.isEnabled()
+    pause(100)
+    assert not voices.note.visibleRegion().isEmpty() and not voices.listen.visibleRegion().isEmpty()
+    voices.listen.click()
+    wait(lambda: voices.listen.text() == "Arrêter")
+    assert voices.player.source().fileName() == voices.begun.name and voices.player.duration() < 2500
+    voices.pace = (voices.pace[0] - 60, 0)  # une minute de calcul plus tard
+    voices._advance(0.25)
+    assert "encore 3 minutes environ" in voices.note.text()
+    later.unlink()
+    wait(lambda: voices.sound)
+    voices.player.stop()
+    assert voices.listen.text() == "Écouter" and voices.add.isEnabled() and "C'est prêt" in voices.note.text()
+    folder = voices.begun.parent
+    assert len(list(folder.glob("debut-*"))) <= 2  # le dernier, et celui qu'on écoutait
+    voices.text.setPlainText("Bonjour.")
+    voices.speak.click()
+    assert not list(folder.glob("debut-*"))
+    wait(lambda: voices.sound)
+
+
+def test_speed_and_tone_apply_at_once(editor, voices, engine):
+    def played():
+        voices.listen_tuned.click()
+        wait(lambda: voices.listen_tuned.text() == "Arrêter")
+        return Path(voices.player.source().toLocalFile())
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.rail.set(voices.TUNE)
+    assert played().name == "001.wav" and not voices.plain.isEnabled()
+    voices.speed.set(125)
+    wait(lambda: voices.player.source().fileName().startswith("essai-"))  # réécouté sans rien demander
+    voices.player.stop()
+    voices.tone.set(-3)
+    assert ffmpeg.probe(played())["duration"] == pytest.approx(1.6, abs=0.02)
+    voices.player.stop()
+    voices.add.click()
+    first = editor.project.music[0]
+    assert first.path == "voice/002.wav" and first.duration == pytest.approx(1.6, abs=0.02)
+    assert editor.project.texts[0].duration == pytest.approx(1.6, abs=0.02)
+    voices.settings.sync()
+    assert int(voices.settings.value("voice_speed")) == 125
+    voices.plain.click()
+    assert voices._tuning() == (1, 0, 1) and voices.speed.value.text() == "normale"
+    voices.shutdown()
+    assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["002.wav"]
+
+
+def test_cancelling_at_the_last_moment_adds_nothing(editor, voices, engine, monkeypatch):
+    def slow(*_):
+        voices.cancelled = True
+        return [(0, 2)]
+    monkeypatch.setattr(voice, "moments", slow)
+    voices.text.setPlainText("Bonjour.")
+    voices.speak.click()
+    wait(lambda: not voices.job)
+    assert voices.note.text() == "Annulé." and not voices.sound
+    assert not list((editor.project.folder / "voice").glob("*.wav"))
+
+
+@pytest.mark.parametrize("seconds, said", [(2, "10 secondes"), (34, "30 secondes"), (56, "1 minute "),
+                                           (100, "2 minutes"), (400, "7 minutes")])
+def test_the_time_left_is_rounded(seconds, said):
+    assert f"encore {said}" in remaining(seconds) + " "
 
 
 def test_the_cloned_voices_are_listed(voices, spoken, monkeypatch):

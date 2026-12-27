@@ -1,5 +1,13 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.2**
+
+- **Change the voice: speed, tone and intonation.** In "Voix off", open "Vitesse et ton". It applies at once, even to a text already
+  read. If a voice sounds flat, raise "Intonation".
+- **Hear the beginning at once.** With a long text, "Écouter le début" plays the first sentences while the rest is being prepared.
+- **The time left is shown**, instead of a bar with no explanation.
+- The button "Lire" is now called **"Créer la voix off"**: it makes the voice, then you listen and add it to the video.
+
 **New in 0.4.1**
 
 - **Voice-over while the voice installs:** pick a voice, type your text or record your sample at once. The reading waits for the end,

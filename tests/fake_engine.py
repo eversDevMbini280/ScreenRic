@@ -2,10 +2,11 @@
 import json
 import sys
 import time
-import wave
 from pathlib import Path
 
-folder, options = Path(sys.argv[1]), dict(zip(sys.argv[2::2], sys.argv[3::2], strict=True))
+folder, words = Path(sys.argv[1]), sys.argv[2:]
+words.remove("--stream-by-line")
+options = dict(zip(words[::2], words[1::2], strict=True))
 sys.stderr.reconfigure(encoding="utf-8")  # comme le vrai, même sous Windows
 text = sys.stdin.buffer.read().decode()
 said = Path(options["--ref-text"]).read_text(encoding="utf-8")
@@ -15,13 +16,18 @@ while (folder / "attends").exists():
 if "échoue" in text:
     print("[OmniVoice] plus de mémoire", file=sys.stderr)
     sys.exit(1)
-print("[TTS-Long] Chunked: 2 chunks, T_total=500 frames", file=sys.stderr)
-for part in (1, 2):
-    print(f"[TTS-Long] Chunk {part}/2: chars=20 T=250", file=sys.stderr)
-    for step in (8, 16):
-        print(f"[MaskGIT-Step] {step}/16 demask=4", file=sys.stderr, flush=True)
-with wave.open(options["-o"], "wb") as w:
-    w.setnchannels(1)
-    w.setsampwidth(2)
-    w.setframerate(24000)
-    w.writeframes(b"\x00\x20\x00\xe0" * 24000)
+header = b"RIFF\xff\xff\xff\x7fWAVEfmt " + bytes(20) + b"data\xff\xff\xff\x7f"  # 44 octets, comme le vrai
+for i, line in enumerate(text.splitlines()):
+    sys.stdout.buffer.write(header)
+    sys.stdout.buffer.flush()
+    while i and (folder / "attends la suite").exists():
+        time.sleep(0.02)
+    print("[TTS] Reference: encoded to [K=8, T=113] codes", file=sys.stderr)
+    print("[TTS-Stream] Chunked: 2 chunks, T_total=500 frames", file=sys.stderr)
+    for part in (1, 2):
+        print(f"[TTS-Stream] Chunk {part}/2: chars=20 T=250", file=sys.stderr)
+        for step in (8, 16):
+            print(f"[MaskGIT-Step] {step}/16 demask=4", file=sys.stderr, flush=True)
+    if "coupe" not in line:
+        sys.stdout.buffer.write(b"\x00\x20\x00\xe0" * 24000)
+    sys.stdout.buffer.flush()
