@@ -24,7 +24,9 @@ from .denoise import Cancelled
 SHORTEST, LONGEST = 3, 20  # secondes ; un échantillon plus long ralentit tout sans mieux imiter
 SENTENCE = "Bonjour, je présente ma vidéo. Je parle calmement, avec ma voix de tous les jours."
 STEPS = 16  # deux fois moins que le réglage d'origine : deux fois plus rapide, et les mots restent justes
-CHUNK = 10  # secondes lues d'un coup : l'avancement se voit
+CHUNK = 10  # secondes : une phrase bien plus longue est coupée par le moteur
+FIRST, PIECE = 60, 180  # lettres calculées d'un coup : peu d'abord, pour entendre vite le début, puis 10 s de voix
+RATE = 24000
 READY = {"femme-claire": "Femme, voix claire", "femme-posee": "Femme, voix posée",
          "homme-clair": "Homme, voix claire", "homme-grave": "Homme, voix grave"}  # inventées par le modèle
 READY_SAID = "Bonjour et bienvenue. Aujourd'hui, je vous montre comment tout cela fonctionne."
@@ -112,18 +114,49 @@ def _cores():
     return None
 
 
-def speak(key, text, target, report=lambda _f: None, cancelled=lambda: False):
-    """Fait lire `text` par une voix et écrit le son dans `target`."""
+def pieces(text):
+    """Regroupe les lignes de `text` en morceaux, calculés l'un après l'autre. Un texte court reste entier."""
+    lines, found = [x.strip() for x in text.splitlines() if x.strip()], []
+    if len(text) <= PIECE:
+        return [" ".join(lines)] if lines else []
+    for line in lines:
+        if found and (len(found[-1]) < FIRST if len(found) == 1 else len(found[-1]) + len(line) < PIECE):
+            found[-1] += " " + line
+        else:
+            found.append(line)
+    if len(found) > 1 and len(found[-1]) < FIRST / 2:  # la voix dit mal quelques mots isolés
+        found[-2:] = [" ".join(found[-2:])]
+    return found
+
+
+def save(path, sound):
+    """Écrit un son du moteur dans un fichier WAV."""
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(sound)
+
+
+def _join(parts):
+    return bytes(RATE * 3 // 20 * 2).join(parts)  # 0,15 s de plus que le silence déjà présent entre deux phrases
+
+
+def speak(key, text, target, report=lambda _f: None, cancelled=lambda: False, begun=lambda _sound: None):
+    """Fait lire `text` par une voix et écrit le son dans `target`.
+    `begun` reçoit le début du son dès qu'un morceau est prêt et qu'il en reste d'autres."""
     (sample, said), target = sample_of(key), Path(target)
     target.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="screenric-") as tmp:
-        words, sound = Path(tmp) / "said.txt", Path(tmp) / "voice.wav"
+        words, todo = Path(tmp) / "said.txt", pieces(text)
         words.write_text(said, encoding="utf-8")
-        _run(["--model", extras.MODEL.path, "--codec", extras.CODEC.path, "--ref-wav", sample,
+        parts = _run(["--model", extras.MODEL.path, "--codec", extras.CODEC.path, "--ref-wav", sample,
               "--ref-text", words, "--steps", STEPS, "--chunk-duration", CHUNK, "--chunk-threshold", CHUNK * 1.5,
-              "-o", sound], text, report, cancelled)
+              "--stream-by-line", "-o", "-"], todo, report, cancelled, begun)
+        if len(parts) != len(todo) or not all(parts):
+            raise VoiceError("La lecture s'est arrêtée avant la fin. Réessaie.")
         try:
-            shutil.copyfile(sound, target)
+            save(target, _join(parts))
         except OSError:  # disque plein : pas de moitié de fichier dans le projet
             target.unlink(missing_ok=True)
             raise
@@ -209,8 +242,9 @@ def moments(path, lines):
     return list(zip([0.0, *found], [*found, len(sound) / rate], strict=True))
 
 
-def _run(args, text, report, cancelled):
-    """Lance le moteur, suit son avancement et l'arrête dès qu'on annule."""
+def _run(args, todo, report, cancelled, begun=lambda _sound: None):
+    """Lance le moteur sur les morceaux `todo`, suit son avancement et l'arrête dès qu'on annule.
+    Renvoie le son de chaque morceau, s'il a été demandé sur la sortie (-o -)."""
     env, flags, cores = dict(os.environ), dict(ffmpeg.FLAGS), _cores()
     if cores:
         env["OMNIVOICE_THREADS"] = str(cores)
@@ -218,32 +252,52 @@ def _run(args, text, report, cancelled):
         flags["creationflags"] = flags.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS
     log = []
     p = subprocess.Popen([*command(), *map(str, args)], cwd=engine().parent, env=env, stdin=subprocess.PIPE,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **flags)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, **flags)
     if sys.platform != "win32":
         with suppress(OSError):
             os.setpriority(os.PRIO_PROCESS, p.pid, 10)
 
+    # Chaque morceau coûte sa longueur, plus la relecture de la voix à imiter.
+    costs, heard = [len(x) + 70 for x in todo], bytearray()
+
     def follow():
-        part, parts = 1, 1
+        piece, part, parts = 0, 1, 1
         for line in p.stderr:
             line = line.decode(errors="replace").strip()
             log.append(line)
             del log[:-20]
-            if found := re.search(r"Chunked: (\d+) chunks", line):
+            if "Reference: encoded" in line:  # dit une fois au début de chaque morceau
+                piece, part, parts = min(piece + 1, len(todo)), 1, 1
+            elif found := re.search(r"Chunked: (\d+) chunks", line):
                 parts = int(found[1])
             elif found := re.search(r"\] Chunk (\d+)/", line):
                 part = int(found[1])
             elif found := re.search(r"\[MaskGIT-Step\] (\d+)/(\d+)", line):
-                report((part - 1 + int(found[1]) / int(found[2])) / parts)
-    reader = threading.Thread(target=follow, daemon=True)
-    reader.start()
+                now = max(piece, 1) - 1
+                inside = (part - 1 + int(found[1]) / int(found[2])) / parts
+                report((sum(costs[:now]) + costs[now] * inside) / sum(costs))
+
+    def listen():
+        while data := p.stdout.read1(1 << 16):
+            heard.extend(data)
+
+    def parts():
+        """Les morceaux reçus. Chacun commence par le même en-tête WAV de 44 octets."""
+        sound = bytes(heard)
+        return sound.split(sound[:44])[1:] if len(sound) >= 44 else []
+    readers, ready = [threading.Thread(target=f, daemon=True) for f in (follow, listen)], 1
+    for reader in readers:
+        reader.start()
     try:
         with suppress(OSError):  # il s'est arrêté avant de lire : le code de fin le dira
-            p.stdin.write(text.encode())
+            p.stdin.write("\n".join(todo).encode())
             p.stdin.close()
         while True:
             if cancelled():
                 raise Cancelled
+            if len(todo) > ready and len(got := parts()) > ready:  # le dernier reçu n'est pas fini
+                ready = len(got)
+                begun(_join(got[:-1]))
             with suppress(subprocess.TimeoutExpired):
                 code = p.wait(0.1)
                 break
@@ -251,11 +305,14 @@ def _run(args, text, report, cancelled):
         if p.poll() is None:
             p.kill()
             p.wait()
-        reader.join(5)
+        for reader in readers:
+            reader.join(5)
         p.stderr.close()
+        p.stdout.close()
     if code:
         why = next((x for x in reversed(log) if x), f"code {code}")
         raise VoiceError(f"La lecture n'a pas marché. Réessaie avec un texte plus court. ({why[:200]})")
+    return parts()
 
 
 def read_sample(path, target):

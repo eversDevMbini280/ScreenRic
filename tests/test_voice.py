@@ -74,6 +74,34 @@ def test_speak_writes_the_sound_and_reports(engine, moi, tmp_path):
     assert asked["--model"] == str(extras.MODEL.path)
 
 
+def test_a_long_text_is_heard_piece_by_piece(engine, moi, tmp_path):
+    lines = [f"Voici la phrase numéro {i}, elle est assez longue pour compter." for i in range(1, 7)]
+    begun, seen, target = [], [], tmp_path / "001.wav"
+    voice.speak(moi, "\n".join(lines), target, seen.append, begun=begun.append)
+    asked = engine.asked()["text"].split("\n")
+    assert asked == voice.pieces("\n".join(lines)) and " ".join(asked) == " ".join(lines)
+    with wave.open(str(target)) as w:
+        whole = w.readframes(w.getnframes())
+    assert w.getnframes() == len(asked) * 48000 + (len(asked) - 1) * 3600
+    assert all(whole.startswith(x) and len(x) < len(whole) for x in begun)
+    assert seen == sorted(seen) and len(seen) == 4 * len(asked) and seen[-1] == 1
+
+
+def test_the_first_piece_is_short_and_the_last_never_tiny():
+    line = "Une phrase de cinquante lettres, à peu près, voilà."
+    assert voice.pieces("Bonjour.\nMerci.") == ["Bonjour. Merci."] and voice.pieces(" \n") == []
+    found = voice.pieces("\n".join([line] * 9 + ["Merci."]))
+    assert [x.count(line) for x in found] == [2, 3, 3, 1] and found[-1].endswith("Merci.")
+    found = voice.pieces("\n".join([line] * 8 + ["Merci."]))
+    assert [x.count(line) for x in found] == [2, 3, 3] and found[-1].endswith("Merci.")
+
+
+def test_a_reading_cut_short_is_refused(engine, moi, tmp_path):
+    with pytest.raises(voice.VoiceError, match="avant la fin"):
+        voice.speak(moi, "Le moteur coupe ici.", tmp_path / "001.wav")
+    assert not (tmp_path / "001.wav").exists()
+
+
 def test_ready_voices_need_no_sample(engine, tmp_path):
     for key in voice.READY:
         voice.speak(key, "Bonjour.", tmp_path / "001.wav")
