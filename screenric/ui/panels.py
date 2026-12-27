@@ -5,7 +5,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -1041,8 +1041,9 @@ def remaining(seconds):
 
 class VoicePage(Page):
     """Voix off : lit un texte, ou ceux de la vidéo, avec la voix de l'utilisateur ou une voix prête."""
-    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic"), ("Mes voix", "speaker")), 460
-    READ, CREATE, MINE = 0, 1, 2
+    MENU, WIDTH = (("Lire un texte", "text"), ("Vitesse et ton", "beat"), ("Créer ma voix", "mic"),
+                    ("Mes voix", "speaker")), 460
+    READ, TUNE, CREATE, MINE = 0, 1, 2, 3
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -1051,6 +1052,7 @@ class VoicePage(Page):
         self.readings = {}  # (voix, textes de la vidéo ou non, textes) -> (son, quand chaque phrase y est dite)
         self.asked = self.sound = None  # ce qui est demandé, et le son qui y répond s'il existe déjà
         self.kept = set()  # les sons ajoutés à la vidéo
+        self.tries = 0  # numéro du dernier son réglé : le lecteur peut garder le précédent ouvert
         self.begun = self.pace = None  # le début déjà prêt ; (instant, avancement) au premier signe de vie
         self.left = ""  # le temps restant, en toutes lettres
         self.sample = self.recorder = None
@@ -1115,9 +1117,34 @@ class VoicePage(Page):
         box.addStretch()
 
         box = self.card()
+        self.speed = Level("Vitesse", 150, 70, lambda v: "normale" if v == 100 else f"{v / 100:.2f} ×".replace(".", ","))
+        self.tone = Level("Ton", 6, -6, lambda v: "normal" if not v else f"plus {'aigu' if v > 0 else 'grave'} ({v:+})")
+        self.life = Level("Intonation", 200, 0, lambda v: "naturelle" if v == 100 else
+                          "plus vivante" if v > 100 else "plus plate")
+        self.levels = {"voice_speed": (self.speed, 100), "voice_tone": (self.tone, 0), "voice_life": (self.life, 100)}
+        self.settings = QSettings("ScreenRic", "ScreenRic")
+        for key, (level, normal) in self.levels.items():  # les réglages restent d'une vidéo à l'autre
+            level.set(normal)
+            with suppress(TypeError, ValueError):
+                level.set(int(self.settings.value(key, normal)))
+            level.moved.connect(self._tune)
+            box.addWidget(level)
+        row = QHBoxLayout()
+        self.listen_tuned = QPushButton(theme.icon("play"), "Écouter")
+        self.listen_tuned.clicked.connect(self._listen)
+        self.plain = QPushButton("Voix normale", enabled=self._tuning() != (1, 0, 1), toolTip="Remettre les trois réglages à zéro")
+        self.plain.clicked.connect(self._untune)
+        row.addWidget(self.listen_tuned)
+        row.addWidget(self.plain)
+        box.addLayout(row)
+        box.addWidget(label("Voix monotone ? Monte l'intonation. Tout s'applique aussitôt, même au texte déjà lu.",
+                            "muted"))
+        box.addStretch()
+
+        box = self.card()
         self.name = QLineEdit("Ma voix", accessibleName="Nom de la voix", maxLength=60)
         box.addWidget(self.name)
-        box.addWidget(label("Lis cette phrase au micro, ou choisis un fichier de 3 à 20 secondes "
+        box.addWidget(label("Lis cette phrase au micro avec entrain : la voix gardera ton élan. Ou choisis un fichier de 3 à 20 secondes "
                             "et écris ce qu'on y entend.", "muted"))
         self.said = QPlainTextEdit(voice.SENTENCE, accessibleName="Phrase de l'échantillon", tabChangesFocus=True)
         self.said.setFixedHeight(68)
@@ -1156,6 +1183,7 @@ class VoicePage(Page):
         self.player = QMediaPlayer(self)
         self.player.setAudioOutput(QAudioOutput(self))
         self.player.playbackStateChanged.connect(self._heard)
+        self.retune = QTimer(self, singleShot=True, interval=300, timeout=self._replay)
         self.clock = QTimer(self, interval=200)
         self.clock.timeout.connect(self._tick)
         self.voices.currentIndexChanged.connect(self._update)
@@ -1436,13 +1464,47 @@ class VoicePage(Page):
         if not again:
             self._play(key, listed=True)
 
+    def _tuning(self):
+        """Les réglages de la voix, prêts pour voice.reshape."""
+        return self.speed.slider.value() / 100, self.tone.slider.value(), self.life.slider.value() / 100
+
+    def _tuned(self, sound, target):
+        """`sound` avec les réglages choisis, écrit dans `target` ; `sound` lui-même s'il n'y a rien à changer."""
+        if self._tuning() == (1, 0, 1):
+            return Path(sound)
+        voice.reshape(sound, target, *self._tuning())
+        return target
+
+    def _tune(self):
+        for key, (level, _normal) in self.levels.items():
+            self.settings.setValue(key, level.slider.value())
+        self.plain.setEnabled(self._tuning() != (1, 0, 1))
+        self.retune.start()
+
+    def _untune(self):
+        for level, normal in self.levels.values():
+            level.set(normal)
+
+    def _replay(self):
+        """Un réglage a bougé pendant l'écoute : on réécoute tout de suite avec."""
+        if self.player.playbackState() == QMediaPlayer.PlayingState and not self.listed:
+            self.player.stop()
+            self._listen()
+
     def _play(self, key, sound=None, listed=False):
         """Joue `sound`, ou sinon l'exemple de cette voix. `listed` : demandé depuis la liste."""
         self.listed = key if listed else None
         self.editor.player.pause()
         try:
             sound = sound or voice.sample_of(key)[0]
-        except voice.VoiceError as e:
+            if not listed:
+                self.tries += 1
+                self.player.setSource(QUrl())
+                for old in Path(self.folder.name).glob("essai-*.wav"):
+                    with suppress(OSError):
+                        old.unlink()
+                sound = self._tuned(sound, Path(self.folder.name) / f"essai-{self.tries}.wav")
+        except (voice.VoiceError, OSError) as e:
             self.note.setText(str(e))
             return
         self.player.setSource(QUrl.fromLocalFile(str(sound)))
@@ -1458,7 +1520,10 @@ class VoicePage(Page):
     def _heard(self, state):
         playing = state == QMediaPlayer.PlayingState
         self._mark(self.listed if playing else None)
-        self.listen.setIcon(theme.icon("stop" if playing else "play"))
+        for b in (self.listen, self.listen_tuned):
+            b.setIcon(theme.icon("stop" if playing else "play"))
+        self.listen_tuned.setText("Arrêter" if playing else "Écouter")
+        self.listen_tuned.setEnabled(self.listen.isEnabled())
         reading = self.job == "speak"
         self.listen.setText("Arrêter" if playing else "Écouter le début" if reading else
                             "Écouter" if self.sound else "Écouter la voix")
@@ -1467,9 +1532,17 @@ class VoicePage(Page):
     def _add(self):
         self.player.stop()
         (_key, titles, _texts), (sound, spans) = self.asked, self.readings[self.asked]
-        if self.editor.read_texts(sound, spans) if titles else self.editor.add_voice(
-                sound, spans if self.show_text.isChecked() else ()):
-            self.kept.add(sound)
+        try:
+            tuned, speed = self._tuned(sound, self.editor.project.voice_file()), self._tuning()[0]
+        except OSError as e:
+            self.note.setText(f"Impossible d'enregistrer ce son. {e.strerror or ''}")
+            return
+        spans = [(text, begin / speed, end / speed) for text, begin, end in spans]
+        if self.editor.read_texts(tuned, spans) if titles else self.editor.add_voice(
+                tuned, spans if self.show_text.isChecked() else ()):
+            self.kept.add(tuned)
+        elif tuned != sound:
+            tuned.unlink(missing_ok=True)
 
     # ---- créer une voix ------------------------------------------------
     def _new_sample(self, path):

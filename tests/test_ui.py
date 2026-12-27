@@ -1,5 +1,6 @@
 """Parcours complet dans l'éditeur, sans écran."""
 import time
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
@@ -1043,6 +1044,34 @@ def test_the_beginning_is_heard_before_the_end(editor, voices, engine):
     voices.speak.click()
     assert not list(folder.glob("debut-*"))
     wait(lambda: voices.sound)
+
+
+def test_speed_and_tone_apply_at_once(editor, voices, engine):
+    def played():
+        voices.listen_tuned.click()
+        wait(lambda: voices.listen_tuned.text() == "Arrêter")
+        return Path(voices.player.source().toLocalFile())
+    voices.text.setPlainText("Bonjour à tous.")
+    voices.speak.click()
+    wait(lambda: voices.sound)
+    voices.rail.set(voices.TUNE)
+    assert played().name == "001.wav" and not voices.plain.isEnabled()
+    voices.speed.set(125)
+    wait(lambda: voices.player.source().fileName().startswith("essai-"))  # réécouté sans rien demander
+    voices.player.stop()
+    voices.tone.set(-3)
+    assert ffmpeg.probe(played())["duration"] == pytest.approx(1.6, abs=0.02)
+    voices.player.stop()
+    voices.add.click()
+    first = editor.project.music[0]
+    assert first.path == "voice/002.wav" and first.duration == pytest.approx(1.6, abs=0.02)
+    assert editor.project.texts[0].duration == pytest.approx(1.6, abs=0.02)
+    voices.settings.sync()
+    assert int(voices.settings.value("voice_speed")) == 125
+    voices.plain.click()
+    assert voices._tuning() == (1, 0, 1) and voices.speed.value.text() == "normale"
+    voices.shutdown()
+    assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["002.wav"]
 
 
 def test_cancelling_at_the_last_moment_adds_nothing(editor, voices, engine, monkeypatch):

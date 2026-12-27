@@ -18,11 +18,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import denoise, extras, ffmpeg
+from . import denoise, extras, ffmpeg, prosody
 from .denoise import Cancelled
 
 SHORTEST, LONGEST = 3, 20  # secondes ; un échantillon plus long ralentit tout sans mieux imiter
-SENTENCE = "Bonjour, je présente ma vidéo. Je parle calmement, avec ma voix de tous les jours."
+SENTENCE = "Bonjour à tous ! Vous êtes prêts ? Aujourd'hui, je vous montre quelque chose de vraiment génial !"
 STEPS = 16  # deux fois moins que le réglage d'origine : deux fois plus rapide, et les mots restent justes
 CHUNK = 10  # secondes : une phrase bien plus longue est coupée par le moteur
 FIRST, PIECE = 60, 180  # lettres calculées d'un coup : peu d'abord, pour entendre vite le début, puis 10 s de voix
@@ -129,12 +129,19 @@ def pieces(text):
     return found
 
 
-def save(path, sound):
-    """Écrit un son du moteur dans un fichier WAV."""
+def reshape(source, target, speed=1.0, tone=0.0, life=1.0):
+    """Copie une voix en changeant sa vitesse, son ton et son intonation : voir prosody.shape."""
+    with wave.open(str(source)) as w:
+        rate, sound = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), "<i2")
+    save(target, prosody.shape(sound, rate, speed, tone, life).tobytes(), rate)
+
+
+def save(path, sound, rate=RATE):
+    """Écrit un son dans un fichier WAV."""
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(RATE)
+        w.setframerate(rate)
         w.writeframes(sound)
 
 
