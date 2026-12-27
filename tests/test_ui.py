@@ -1037,6 +1037,24 @@ def test_the_beginning_is_heard_before_the_end(editor, voices, engine):
     wait(lambda: voices.sound)
     voices.player.stop()
     assert voices.listen.text() == "Écouter" and voices.add.isEnabled() and "C'est prêt" in voices.note.text()
+    folder = voices.begun.parent
+    assert len(list(folder.glob("debut-*"))) <= 2  # le dernier, et celui qu'on écoutait
+    voices.text.setPlainText("Bonjour.")
+    voices.speak.click()
+    assert not list(folder.glob("debut-*"))
+    wait(lambda: voices.sound)
+
+
+def test_cancelling_at_the_last_moment_adds_nothing(editor, voices, engine, monkeypatch):
+    def slow(*_):
+        voices.cancelled = True
+        return [(0, 2)]
+    monkeypatch.setattr(voice, "moments", slow)
+    voices.text.setPlainText("Bonjour.")
+    voices.speak.click()
+    wait(lambda: not voices.job)
+    assert voices.note.text() == "Annulé." and not voices.sound
+    assert not list((editor.project.folder / "voice").glob("*.wav"))
 
 
 @pytest.mark.parametrize("seconds, said", [(2, "10 secondes"), (34, "30 secondes"), (56, "1 minute "),

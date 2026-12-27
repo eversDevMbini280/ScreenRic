@@ -1352,11 +1352,9 @@ class VoicePage(Page):
         if self.closed or self.job != "speak":
             return
         if isinstance(news, Path):
-            old, self.begun = self.begun, news
-            if old:
-                with suppress(OSError):  # Windows garde un fichier qu'on écoute ; il partira avec le dossier
-                    old.unlink()
-            else:
+            first, self.begun = not self.begun, news
+            self._drop_beginnings()
+            if first:
                 QTimer.singleShot(50, self, self._show_note)
             self._update()
         else:
@@ -1386,7 +1384,9 @@ class VoicePage(Page):
         lines = [voice.sentence(x) for x in texts]
         self.progress.setRange(0, 0)
         self.progress.show()
+        self.player.setSource(QUrl())
         self.begun, self.pace, self.left = None, None, ""
+        self._drop_beginnings()
         self.note.setText("La voix se prépare. Tu peux continuer ton montage.")
 
         def work(task):
@@ -1397,8 +1397,9 @@ class VoicePage(Page):
                     task.report(path)
             voice.speak(key, "\n".join(lines), target, task.report, lambda: self.cancelled, begun)
             spans = [(text, *span) for text, span in zip(texts, voice.moments(target, lines), strict=True)]
-            if self.closed:  # le projet s'est fermé pendant les dernières secondes
+            if self.closed or self.cancelled:  # le projet s'est fermé, ou « Annuler », pendant les dernières secondes
                 target.unlink(missing_ok=True)
+                raise voice.Cancelled
             return spans
 
         def done(spans):
@@ -1410,6 +1411,14 @@ class VoicePage(Page):
                               else "C'est prêt. Écoute, puis ajoute à la tête de lecture.")
         self._start("speak", work, done, self.note)
         QTimer.singleShot(50, self, self._show_note)  # une fois la barre mise en place
+
+    def _drop_beginnings(self):
+        """Efface les débuts dépassés, sauf celui qu'on écoute."""
+        used = self.begun, Path(self.player.source().toLocalFile())
+        for old in Path(self.folder.name).glob("debut-*.wav"):
+            if old not in used:
+                with suppress(OSError):
+                    old.unlink()
 
     def _show_note(self):
         """Sur un petit écran, le temps restant serait caché sous les boutons."""

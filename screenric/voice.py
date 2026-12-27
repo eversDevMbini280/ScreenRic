@@ -116,7 +116,7 @@ def _cores():
 
 def pieces(text):
     """Regroupe les lignes de `text` en morceaux, calculés l'un après l'autre. Un texte court reste entier."""
-    lines, found = [x.strip() for x in text.splitlines() if x.strip()], []
+    lines, found = [y for x in text.splitlines() for y in split(x)], []
     if len(text) <= PIECE:
         return [" ".join(lines)] if lines else []
     for line in lines:
@@ -258,7 +258,7 @@ def _run(args, todo, report, cancelled, begun=lambda _sound: None):
             os.setpriority(os.PRIO_PROCESS, p.pid, 10)
 
     # Chaque morceau coûte sa longueur, plus la relecture de la voix à imiter.
-    costs, heard = [len(x) + 70 for x in todo], bytearray()
+    costs, parts = [len(x) + 70 for x in todo], []
 
     def follow():
         piece, part, parts = 0, 1, 1
@@ -278,14 +278,21 @@ def _run(args, todo, report, cancelled, begun=lambda _sound: None):
                 report((sum(costs[:now]) + costs[now] * inside) / sum(costs))
 
     def listen():
+        """Range chaque morceau fini dans `parts`. Tous commencent par le même en-tête WAV de 44 octets."""
+        last, header, seen = bytearray(), b"", 44
         while data := p.stdout.read1(1 << 16):
-            heard.extend(data)
-
-    def parts():
-        """Les morceaux reçus. Chacun commence par le même en-tête WAV de 44 octets."""
-        sound = bytes(heard)
-        return sound.split(sound[:44])[1:] if len(sound) >= 44 else []
-    readers, ready = [threading.Thread(target=f, daemon=True) for f in (follow, listen)], 1
+            last.extend(data)
+            if len(last) < 44:
+                continue
+            header = header or bytes(last[:44])
+            while (end := last.find(header, max(44, seen - 43))) > 0:
+                parts.append(bytes(last[44:end]))
+                del last[:end]
+                seen = 44
+            seen = len(last)
+        if last:
+            parts.append(bytes(last[44:]))
+    readers, ready = [threading.Thread(target=f, daemon=True) for f in (follow, listen)], 0
     for reader in readers:
         reader.start()
     try:
@@ -295,9 +302,9 @@ def _run(args, todo, report, cancelled, begun=lambda _sound: None):
         while True:
             if cancelled():
                 raise Cancelled
-            if len(todo) > ready and len(got := parts()) > ready:  # le dernier reçu n'est pas fini
-                ready = len(got)
-                begun(_join(got[:-1]))
+            if ready < len(parts) < len(todo):
+                ready = len(parts)
+                begun(_join(parts[:ready]))
             with suppress(subprocess.TimeoutExpired):
                 code = p.wait(0.1)
                 break
@@ -312,7 +319,7 @@ def _run(args, todo, report, cancelled, begun=lambda _sound: None):
     if code:
         why = next((x for x in reversed(log) if x), f"code {code}")
         raise VoiceError(f"La lecture n'a pas marché. Réessaie avec un texte plus court. ({why[:200]})")
-    return parts()
+    return parts
 
 
 def read_sample(path, target):

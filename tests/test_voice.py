@@ -76,14 +76,19 @@ def test_speak_writes_the_sound_and_reports(engine, moi, tmp_path):
 
 def test_a_long_text_is_heard_piece_by_piece(engine, moi, tmp_path):
     lines = [f"Voici la phrase numéro {i}, elle est assez longue pour compter." for i in range(1, 7)]
-    begun, seen, target = [], [], tmp_path / "001.wav"
-    voice.speak(moi, "\n".join(lines), target, seen.append, begun=begun.append)
+    begun, seen, target, later = [], [], tmp_path / "001.wav", engine.folder / "attends la suite"
+    later.touch()
+
+    def hear(sound):
+        begun.append(sound)
+        later.unlink(missing_ok=True)
+    voice.speak(moi, "\n".join(lines), target, seen.append, begun=hear)
     asked = engine.asked()["text"].split("\n")
     assert asked == voice.pieces("\n".join(lines)) and " ".join(asked) == " ".join(lines)
     with wave.open(str(target)) as w:
         whole = w.readframes(w.getnframes())
     assert w.getnframes() == len(asked) * 48000 + (len(asked) - 1) * 3600
-    assert all(whole.startswith(x) and len(x) < len(whole) for x in begun)
+    assert len(begun[0]) == 96000 and all(whole.startswith(x) and len(x) < len(whole) for x in begun)
     assert seen == sorted(seen) and len(seen) == 4 * len(asked) and seen[-1] == 1
 
 
@@ -92,6 +97,7 @@ def test_the_first_piece_is_short_and_the_last_never_tiny():
     assert voice.pieces("Bonjour.\nMerci.") == ["Bonjour. Merci."] and voice.pieces(" \n") == []
     found = voice.pieces("\n".join([line] * 9 + ["Merci."]))
     assert [x.count(line) for x in found] == [2, 3, 3, 1] and found[-1].endswith("Merci.")
+    assert voice.pieces(" ".join([line] * 9 + ["Merci."])) == found  # un long titre, sans retour à la ligne
     found = voice.pieces("\n".join([line] * 8 + ["Merci."]))
     assert [x.count(line) for x in found] == [2, 3, 3] and found[-1].endswith("Merci.")
 
