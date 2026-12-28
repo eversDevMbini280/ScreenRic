@@ -424,7 +424,7 @@ def test_a_stuck_key_does_not_steal_the_clicks(project, engine):
     page.rail.buttons[0].setFocus()
     stuck.start()
     wait(page.rail.buttons[-1].hasFocus)  # la flèche emporte le sélecteur tout en bas du menu
-    for i in (page.TUNE, page.CREATE, page.MINE, page.READ):
+    for i in (page.CREATE, page.MINE, page.READ):
         click(page.rail.buttons[i])
         assert page.rail.group.checkedId() == i and page.rail.buttons[i].hasFocus()
     bar.setValue(0)
@@ -435,7 +435,7 @@ def test_a_stuck_key_does_not_steal_the_clicks(project, engine):
     page.rail.buttons[0].setFocus()
     send(QEvent.KeyPress, False)  # la touche remarche dès qu'on l'enfonce de nouveau
     send(QEvent.KeyPress, True)
-    assert page.rail.buttons[2].hasFocus()
+    assert page.rail.buttons[-1].hasFocus()
     stuck.start()
     click(page.back)
     assert editor.stack.currentWidget() is not page
@@ -1098,13 +1098,12 @@ def test_the_beginning_is_heard_before_the_end(editor, voices, engine):
 
 def test_speed_and_tone_apply_at_once(editor, voices, engine):
     def played():
-        voices.listen_tuned.click()
-        wait(lambda: voices.listen_tuned.text() == "Arrêter")
+        voices.listen.click()
+        wait(lambda: voices.listen.text() == "Arrêter")
         return Path(voices.player.source().toLocalFile())
     voices.text.setPlainText("Bonjour à tous.")
     voices.speak.click()
     wait(lambda: voices.sound)
-    voices.rail.set(voices.TUNE)
     assert played().name == "001.wav" and not voices.plain.isEnabled()
     voices.speed.set(125)
     wait(lambda: voices.player.source().fileName().startswith("essai-"))  # réécouté sans rien demander
