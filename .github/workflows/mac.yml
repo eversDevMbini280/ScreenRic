@@ -74,7 +74,11 @@ jobs:
       - name: Add it to the release
         run: |
           tag=v$(python -c "import screenric; print(screenric.__version__)")
-          for i in $(seq 1 40); do gh release view "$tag" > /dev/null 2>&1 && break; sleep 30; done
+          # Not while release.yml is still filling the draft: both would send the same file, and both would fail.
+          for i in $(seq 1 40); do
+            [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ] && break
+            sleep 30
+          done
           gh release upload "$tag" "dist/ScreenRic-Mac-${{ matrix.chip }}.dmg" --clobber
           echo "Published ScreenRic-Mac-${{ matrix.chip }}.dmg in $tag"
         env:
