@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QEvent, QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtMultimedia import QAudio
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -409,8 +410,8 @@ def test_a_stuck_key_does_not_steal_the_clicks(project, engine):
     wait(page.rail.isVisible)
     bar = page.stack.widget(page.READ).verticalScrollBar()
 
-    def send(kind, repeated):
-        app.sendEvent(screen, QKeyEvent(kind, Qt.Key_Down, Qt.NoModifier, "", repeated))
+    def send(kind, repeated, key=Qt.Key_Down):
+        app.sendEvent(screen, QKeyEvent(kind, key, Qt.NoModifier, "", repeated))
 
     def click(button):
         """Un vrai clic : il passe par la fenêtre du système et dure un dixième de seconde."""
@@ -436,6 +437,12 @@ def test_a_stuck_key_does_not_steal_the_clicks(project, engine):
     send(QEvent.KeyPress, False)  # la touche remarche dès qu'on l'enfonce de nouveau
     send(QEvent.KeyPress, True)
     assert page.rail.buttons[-1].hasFocus()
+    send(QEvent.KeyPress, False, Qt.Key_Up)  # deux touches, et un clic avant leur première répétition
+    page.rail.buttons[0].setFocus()
+    click(page.rail.buttons[1])
+    for key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Up):
+        send(QEvent.KeyPress, True, key)
+    assert page.rail.buttons[1].hasFocus()
     stuck.start()
     click(page.back)
     assert editor.stack.currentWidget() is not page
@@ -1125,11 +1132,13 @@ def test_speed_and_tone_apply_at_once(editor, voices, engine):
 
 def test_the_sound_follows_the_earphones(editor, voices, monkeypatch):
     """Des écouteurs sans fil sont souvent branchés alors que la vidéo est déjà ouverte."""
-    now, chosen, moved = ["pc"], [], []
+    now, chosen, opened = ["pc"], [], []
     devices = SimpleNamespace(defaultAudioOutput=lambda: now[0])
     monkeypatch.setattr("screenric.ui.panels.QMediaDevices", devices)
     monkeypatch.setattr("screenric.ui.preview.QMediaDevices", devices)
-    voices.output = SimpleNamespace(device=lambda: (chosen or ["pc"])[-1], setDevice=chosen.append)
+    assert voices.player.audioOutput() is voices.output
+    monkeypatch.setattr(voices.output, "device", lambda: (chosen or ["pc"])[-1])
+    monkeypatch.setattr(voices.output, "setDevice", chosen.append)
     voices.listen.click()
     assert not chosen
     voices.player.stop()
@@ -1140,14 +1149,29 @@ def test_the_sound_follows_the_earphones(editor, voices, monkeypatch):
     voices.devices.audioOutputsChanged.emit()  # débranchés pendant l'écoute
     assert chosen == ["écouteurs", "pc"]
     player = editor.player
-    monkeypatch.setattr(player, "seek", moved.append)
-    player.device = "pc"
-    now[0] = "écouteurs"
+
+    class Sink:
+        """Une sortie qui accepte tout et retient sur quel appareil elle s'est ouverte."""
+        def __init__(self, device, _format):
+            opened.append(device.name)
+        def start(self):
+            return SimpleNamespace(write=lambda _data: None)
+        reset = deleteLater = lambda self: None
+        setBufferSize = lambda self, _size: None
+        bufferSize = bytesFree = lambda self: 0
+        error = lambda self: QAudio.NoError
+    monkeypatch.setattr("screenric.ui.preview.QAudioSink", Sink)
+    computer, earphones = (SimpleNamespace(name=x, isNull=lambda: False) for x in ("pc", "écouteurs"))
+    now[0] = computer
     player.devices.audioOutputsChanged.emit()
-    assert not moved  # à l'arrêt, la prochaine lecture prendra la bonne sortie
-    monkeypatch.setattr(player, "playing", True)
+    assert not opened  # à l'arrêt, la prochaine lecture prendra la bonne sortie
+    player.play()
     player.devices.audioOutputsChanged.emit()
-    assert moved == [player.position]
+    assert opened == ["pc"]  # même sortie : la lecture n'est pas coupée
+    now[0] = earphones
+    player.devices.audioOutputsChanged.emit()
+    assert opened == ["pc", "écouteurs"] and player.playing
+    player.pause()
     monkeypatch.undo()
 
 

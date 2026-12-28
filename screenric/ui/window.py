@@ -146,17 +146,23 @@ class StuckKey(QObject):
     """Une touche coincée, ou dont le système a manqué le relâchement, se répète sans fin : une flèche emporte
     alors le contrôle actif avant la fin de chaque clic, et plus aucun bouton ne répond. Dès que la souris sert,
     la répétition en cours est ignorée, jusqu'au prochain vrai appui sur cette touche."""
-    held = ignored = None
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.held, self.ignored = set(), set()
 
     def eventFilter(self, _window, e):
         kind = e.type()
         if kind in (QEvent.MouseButtonPress, QEvent.Wheel):
-            self.ignored = self.held
-        elif kind == QEvent.KeyPress and e.isAutoRepeat():
-            self.held = e.key()
-            return self.held == self.ignored
-        elif kind in (QEvent.KeyPress, QEvent.KeyRelease) and not e.isAutoRepeat() and e.key() == self.held:
-            self.held = self.ignored = None
+            self.ignored |= self.held
+        elif kind == QEvent.KeyPress:
+            self.held.add(e.key())
+            if e.isAutoRepeat():
+                return e.key() in self.ignored
+            self.ignored.discard(e.key())
+        elif kind == QEvent.KeyRelease and not e.isAutoRepeat():
+            self.held.discard(e.key())
+            self.ignored.discard(e.key())
         return False
 
 

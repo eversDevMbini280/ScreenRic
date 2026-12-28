@@ -1454,8 +1454,9 @@ class VoicePage(Page):
 
     def _show_note(self):
         """Sur un petit écran, le temps restant et « Écouter » seraient cachés plus bas."""
-        self.stack.widget(self.READ).ensureWidgetVisible(self.listen, 0, 8)
-        self.stack.widget(self.READ).ensureWidgetVisible(self.note, 0, 8)
+        both = self.listen, self.note
+        for w in both[::-1] if self.begun else both:  # faute de place pour les deux, le dernier gagne
+            self.stack.widget(self.READ).ensureWidgetVisible(w, 0, 8)
 
     def _listen(self):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
