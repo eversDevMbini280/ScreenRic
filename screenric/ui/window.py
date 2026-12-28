@@ -1,5 +1,5 @@
 """Habillage de la fenêtre : barre de titre en verre, coins arrondis, bords à saisir."""
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -142,6 +142,24 @@ class Grip(QWidget):
             self.window().windowHandle().startSystemResize(self.edges)
 
 
+class StuckKey(QObject):
+    """Une touche coincée, ou dont le système a manqué le relâchement, se répète sans fin : une flèche emporte
+    alors le contrôle actif avant la fin de chaque clic, et plus aucun bouton ne répond. Dès que la souris sert,
+    la répétition en cours est ignorée, jusqu'au prochain vrai appui sur cette touche."""
+    held = ignored = None
+
+    def eventFilter(self, _window, e):
+        kind = e.type()
+        if kind in (QEvent.MouseButtonPress, QEvent.Wheel):
+            self.ignored = self.held
+        elif kind == QEvent.KeyPress and e.isAutoRepeat():
+            self.held = e.key()
+            return self.held == self.ignored
+        elif kind in (QEvent.KeyPress, QEvent.KeyRelease) and not e.isAutoRepeat() and e.key() == self.held:
+            self.held = self.ignored = None
+        return False
+
+
 class Shell(Backdrop):
     """Une base de verre sombre, qui porte le nom, et la page posée dessus comme une carte."""
 
@@ -160,6 +178,7 @@ class Shell(Backdrop):
         self.credit.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.grips = [Grip(self, edges) for edges in Grip.CURSORS]
         stack.currentChanged.connect(self._page)
+        self.keys = StuckKey(self)
         window.installEventFilter(self)
 
     def _page(self, _i):
@@ -176,6 +195,8 @@ class Shell(Backdrop):
             self.bar.buttons[1].setToolTip(tip)
             self.bar.buttons[1].setAccessibleName(tip)
             self.update()
+        elif e.type() == QEvent.Show:  # la fenêtre du système existe : clavier et souris y arrivent d'abord
+            window.windowHandle().installEventFilter(self.keys)
         return False
 
     def resizeEvent(self, e):

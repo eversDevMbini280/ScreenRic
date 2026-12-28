@@ -3,7 +3,8 @@ import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -390,6 +391,54 @@ def test_f11_toggles_fullscreen():
     assert window.isFullScreen() and not window.shell.bar.isVisible()
     QTest.keyClick(window, Qt.Key_Escape)
     assert not window.isFullScreen() and window.shell.bar.isVisible()
+    window.close()
+
+
+def test_a_stuck_key_does_not_steal_the_clicks(project, engine):
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.resize(1180, 700)
+    window.show()
+    window.open_project(project.folder)
+    window.activateWindow()
+    wait(window.isActiveWindow)
+    editor, screen = window.editor, window.windowHandle()
+    editor.open_voice()
+    page = editor.pages["voice"]
+    wait(page.rail.isVisible)
+    bar = page.stack.widget(page.READ).verticalScrollBar()
+
+    def send(kind, repeated):
+        app.sendEvent(screen, QKeyEvent(kind, Qt.Key_Down, Qt.NoModifier, "", repeated))
+
+    def click(button):
+        """Un vrai clic : il passe par la fenêtre du système et dure un dixième de seconde."""
+        at = button.mapTo(window, button.rect().center())
+        QTest.mousePress(screen, Qt.LeftButton, pos=at)
+        pause(100)
+        QTest.mouseRelease(screen, Qt.LeftButton, pos=at)
+        pause(100)
+    stuck = QTimer(interval=20)
+    stuck.timeout.connect(lambda: send(QEvent.KeyPress, True))
+    page.rail.buttons[0].setFocus()
+    stuck.start()
+    wait(page.rail.buttons[-1].hasFocus)  # la flèche emporte le sélecteur tout en bas du menu
+    for i in (page.TUNE, page.CREATE, page.MINE, page.READ):
+        click(page.rail.buttons[i])
+        assert page.rail.group.checkedId() == i and page.rail.buttons[i].hasFocus()
+    bar.setValue(0)
+    pause(100)
+    assert bar.value() == 0
+    stuck.stop()
+    send(QEvent.KeyRelease, False)
+    page.rail.buttons[0].setFocus()
+    send(QEvent.KeyPress, False)  # la touche remarche dès qu'on l'enfonce de nouveau
+    send(QEvent.KeyPress, True)
+    assert page.rail.buttons[2].hasFocus()
+    stuck.start()
+    click(page.back)
+    assert editor.stack.currentWidget() is not page
+    stuck.stop()
     window.close()
 
 

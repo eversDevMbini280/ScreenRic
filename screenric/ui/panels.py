@@ -531,12 +531,12 @@ class Page(QWidget):
         self.column.setContentsMargins(8, 4, 4, 4)
         self.column.setSpacing(8)
         head = QHBoxLayout()
-        back = QPushButton(icon=theme.icon("back"), toolTip="Réglages du son",
-                           accessibleName="Revenir aux réglages du son")
-        back.setProperty("role", "flat")
-        back.clicked.connect(self.leave)
+        self.back = QPushButton(icon=theme.icon("back"), toolTip="Réglages du son",
+                                accessibleName="Revenir aux réglages du son")
+        self.back.setProperty("role", "flat")
+        self.back.clicked.connect(self.leave)
         self.title = label("", "heading")
-        head.addWidget(back)
+        head.addWidget(self.back)
         head.addWidget(self.title, 1)
         self.column.addLayout(head)
 
