@@ -26,10 +26,12 @@ class Player(QObject):
         self.sink = self.pipe = None
         self.timer = QTimer(self, interval=15, timerType=Qt.PreciseTimer)
         self.timer.timeout.connect(self._tick)
+        self.device, self.devices = None, QMediaDevices(self)
+        self.devices.audioOutputsChanged.connect(self._follow_output)
 
     # ---- son -----------------------------------------------------------
     def _open_sink(self):
-        device = QMediaDevices.defaultAudioOutput()
+        self.device = device = QMediaDevices.defaultAudioOutput()
         if device.isNull():
             return
         fmt = QAudioFormat()
@@ -40,6 +42,11 @@ class Player(QObject):
         self.sink.setBufferSize(audio.RATE * 4 // 5)  # 200 ms
         self.pipe = self.sink.start()
         self.written = round(self.position * audio.RATE)
+
+    def _follow_output(self):
+        """Écouteurs branchés ou débranchés pendant la lecture : le son passe sur la nouvelle sortie."""
+        if self.playing and QMediaDevices.defaultAudioOutput() != self.device:
+            self.seek(self.position)
 
     def _close_sink(self):
         if self.sink:

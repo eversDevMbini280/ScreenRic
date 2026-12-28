@@ -1,6 +1,7 @@
 """Parcours complet dans l'éditeur, sans écran."""
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QEvent, QEventLoop, QPoint, Qt, QTimer
@@ -1121,6 +1122,34 @@ def test_speed_and_tone_apply_at_once(editor, voices, engine):
     assert voices._tuning() == (1, 0, 1) and voices.speed.value.text() == "normale"
     voices.shutdown()
     assert [f.name for f in (editor.project.folder / "voice").iterdir()] == ["002.wav"]
+
+
+def test_the_sound_follows_the_earphones(editor, voices, monkeypatch):
+    """Des écouteurs sans fil sont souvent branchés alors que la vidéo est déjà ouverte."""
+    now, chosen, moved = ["pc"], [], []
+    devices = SimpleNamespace(defaultAudioOutput=lambda: now[0])
+    monkeypatch.setattr("screenric.ui.panels.QMediaDevices", devices)
+    monkeypatch.setattr("screenric.ui.preview.QMediaDevices", devices)
+    voices.output = SimpleNamespace(device=lambda: (chosen or ["pc"])[-1], setDevice=chosen.append)
+    voices.listen.click()
+    assert not chosen
+    voices.player.stop()
+    now[0] = "écouteurs"
+    voices.listen.click()
+    assert chosen == ["écouteurs"]
+    now[0] = "pc"
+    voices.devices.audioOutputsChanged.emit()  # débranchés pendant l'écoute
+    assert chosen == ["écouteurs", "pc"]
+    player = editor.player
+    monkeypatch.setattr(player, "seek", moved.append)
+    player.device = "pc"
+    now[0] = "écouteurs"
+    player.devices.audioOutputsChanged.emit()
+    assert not moved  # à l'arrêt, la prochaine lecture prendra la bonne sortie
+    monkeypatch.setattr(player, "playing", True)
+    player.devices.audioOutputsChanged.emit()
+    assert moved == [player.position]
+    monkeypatch.undo()
 
 
 def test_cancelling_at_the_last_moment_adds_nothing(editor, voices, engine, monkeypatch):

@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
@@ -1181,7 +1181,9 @@ class VoicePage(Page):
         box.addStretch()
 
         self.player = QMediaPlayer(self)
-        self.player.setAudioOutput(QAudioOutput(self))
+        self.output, self.devices = QAudioOutput(self), QMediaDevices(self)
+        self.player.setAudioOutput(self.output)
+        self.devices.audioOutputsChanged.connect(self._follow_output)
         self.player.playbackStateChanged.connect(self._heard)
         self.retune = QTimer(self, singleShot=True, interval=300, timeout=self._replay)
         self.clock = QTimer(self, interval=200)
@@ -1507,8 +1509,15 @@ class VoicePage(Page):
         except (voice.VoiceError, OSError) as e:
             self.note.setText(str(e))
             return
+        self._follow_output()
         self.player.setSource(QUrl.fromLocalFile(str(sound)))
         self.player.play()
+
+    def _follow_output(self):
+        """Des écouteurs branchés après l'ouverture de la page : Qt, lui, garderait la première sortie."""
+        device = QMediaDevices.defaultAudioOutput()
+        if device != self.output.device():
+            self.output.setDevice(device)
 
     def _mark(self, key):
         """Dans la liste, seule la voix écoutée montre « Arrêter »."""
