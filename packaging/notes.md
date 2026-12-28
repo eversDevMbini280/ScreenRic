@@ -1,8 +1,14 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.3**
+
+- **Speed, tone and intonation are now right under "Créer la voix off"**, on the same page as the text.
+- **The sound follows your earphones.** Wireless earphones connected after opening a video are now used, even while listening.
+- **Clicks always work.** A stuck arrow key could block the buttons of "Voix off".
+
 **New in 0.4.2**
 
-- **Change the voice: speed, tone and intonation.** In "Voix off", open "Vitesse et ton". It applies at once, even to a text already
+- **Change the voice: speed, tone and intonation.** It applies at once, even to a text already
   read. If a voice sounds flat, raise "Intonation".
 - **Hear the beginning at once.** With a long text, "Écouter le début" plays the first sentences while the rest is being prepared.
 - **The time left is shown**, instead of a bar with no explanation.

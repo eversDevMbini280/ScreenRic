@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QRadialGradient)
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
@@ -36,6 +36,17 @@ class CalmSlider(QSlider):
 
     def wheelEvent(self, e):
         e.ignore()
+
+
+class Note(QLabel):
+    """Un message discret, qui ne prend aucune place quand il n'y a rien à dire."""
+    def __init__(self):
+        super().__init__(wordWrap=True, visible=False)
+        self.setProperty("role", "muted")
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
 
 
 class Level(QWidget):
@@ -531,12 +542,12 @@ class Page(QWidget):
         self.column.setContentsMargins(8, 4, 4, 4)
         self.column.setSpacing(8)
         head = QHBoxLayout()
-        back = QPushButton(icon=theme.icon("back"), toolTip="Réglages du son",
-                           accessibleName="Revenir aux réglages du son")
-        back.setProperty("role", "flat")
-        back.clicked.connect(self.leave)
+        self.back = QPushButton(icon=theme.icon("back"), toolTip="Réglages du son",
+                                accessibleName="Revenir aux réglages du son")
+        self.back.setProperty("role", "flat")
+        self.back.clicked.connect(self.leave)
         self.title = label("", "heading")
-        head.addWidget(back)
+        head.addWidget(self.back)
         head.addWidget(self.title, 1)
         self.column.addLayout(head)
 
@@ -1041,9 +1052,8 @@ def remaining(seconds):
 
 class VoicePage(Page):
     """Voix off : lit un texte, ou ceux de la vidéo, avec la voix de l'utilisateur ou une voix prête."""
-    MENU, WIDTH = (("Lire un texte", "text"), ("Vitesse et ton", "beat"), ("Créer ma voix", "mic"),
-                    ("Mes voix", "speaker")), 460
-    READ, TUNE, CREATE, MINE = 0, 1, 2, 3
+    MENU, WIDTH = (("Lire un texte", "text"), ("Créer ma voix", "mic"), ("Mes voix", "speaker")), 460
+    READ, CREATE, MINE = 0, 1, 2
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -1102,21 +1112,8 @@ class VoicePage(Page):
         box.addWidget(self.speak)
         self.progress = QProgressBar(textVisible=False, visible=False)
         box.addWidget(self.progress)
-        row = QHBoxLayout()
-        self.listen = QPushButton(theme.icon("play"), "Écouter")
-        self.listen.clicked.connect(self._listen)
-        self.add = QPushButton(theme.icon("plus"), "Ajouter")
-        self.add.setToolTip("Ajouter à la tête de lecture")
-        self.add.clicked.connect(self._add)
-        row.addWidget(self.listen)
-        row.addWidget(self.add)
-        box.addLayout(row)
-        self.note = label("", "muted")
+        self.note = Note()
         box.addWidget(self.note)
-        box.addWidget(label("Le modèle de voix interdit l'usage commercial.", "muted"))
-        box.addStretch()
-
-        box = self.card()
         self.speed = Level("Vitesse", 150, 70, lambda v: "normale" if v == 100 else f"{v / 100:.2f} ×".replace(".", ","))
         self.tone = Level("Ton", 6, -6, lambda v: "normal" if not v else f"plus {'aigu' if v > 0 else 'grave'} ({v:+})")
         self.life = Level("Intonation", 200, 0, lambda v: "naturelle" if v == 100 else
@@ -1130,15 +1127,20 @@ class VoicePage(Page):
             level.moved.connect(self._tune)
             box.addWidget(level)
         row = QHBoxLayout()
-        self.listen_tuned = QPushButton(theme.icon("play"), "Écouter")
-        self.listen_tuned.clicked.connect(self._listen)
-        self.plain = QPushButton("Voix normale", enabled=self._tuning() != (1, 0, 1), toolTip="Remettre les trois réglages à zéro")
-        self.plain.clicked.connect(self._untune)
-        row.addWidget(self.listen_tuned)
-        row.addWidget(self.plain)
+        self.listen = QPushButton(theme.icon("play"), "Écouter")
+        self.listen.clicked.connect(self._listen)
+        self.add = QPushButton(theme.icon("plus"), "Ajouter")
+        self.add.setToolTip("Ajouter à la tête de lecture")
+        self.add.clicked.connect(self._add)
+        row.addWidget(self.listen)
+        row.addWidget(self.add)
         box.addLayout(row)
-        box.addWidget(label("Voix monotone ? Monte l'intonation. Tout s'applique aussitôt, même au texte déjà lu.",
-                            "muted"))
+        self.plain = QPushButton("Voix normale", enabled=self._tuning() != (1, 0, 1),
+                                 toolTip="Remettre la vitesse, le ton et l'intonation à zéro")
+        self.plain.clicked.connect(self._untune)
+        box.addWidget(self.plain)
+        box.addWidget(label("Voix monotone ? Monte l'intonation. Les réglages s'appliquent aussitôt.", "muted"))
+        box.addWidget(label("Le modèle de voix interdit l'usage commercial.", "muted"))
         box.addStretch()
 
         box = self.card()
@@ -1181,7 +1183,9 @@ class VoicePage(Page):
         box.addStretch()
 
         self.player = QMediaPlayer(self)
-        self.player.setAudioOutput(QAudioOutput(self))
+        self.output, self.devices = QAudioOutput(self), QMediaDevices(self)
+        self.player.setAudioOutput(self.output)
+        self.devices.audioOutputsChanged.connect(self._follow_output)
         self.player.playbackStateChanged.connect(self._heard)
         self.retune = QTimer(self, singleShot=True, interval=300, timeout=self._replay)
         self.clock = QTimer(self, interval=200)
@@ -1449,8 +1453,10 @@ class VoicePage(Page):
                     old.unlink()
 
     def _show_note(self):
-        """Sur un petit écran, le temps restant serait caché sous les boutons."""
-        self.stack.widget(self.READ).ensureWidgetVisible(self.note, 0, 8)
+        """Sur un petit écran, le temps restant et « Écouter » seraient cachés plus bas."""
+        both = self.listen, self.note
+        for w in both[::-1] if self.begun else both:  # faute de place pour les deux, le dernier gagne
+            self.stack.widget(self.READ).ensureWidgetVisible(w, 0, 8)
 
     def _listen(self):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
@@ -1507,8 +1513,15 @@ class VoicePage(Page):
         except (voice.VoiceError, OSError) as e:
             self.note.setText(str(e))
             return
+        self._follow_output()
         self.player.setSource(QUrl.fromLocalFile(str(sound)))
         self.player.play()
+
+    def _follow_output(self):
+        """Des écouteurs branchés après l'ouverture de la page : Qt, lui, garderait la première sortie."""
+        device = QMediaDevices.defaultAudioOutput()
+        if device != self.output.device():
+            self.output.setDevice(device)
 
     def _mark(self, key):
         """Dans la liste, seule la voix écoutée montre « Arrêter »."""
@@ -1520,10 +1533,7 @@ class VoicePage(Page):
     def _heard(self, state):
         playing = state == QMediaPlayer.PlayingState
         self._mark(self.listed if playing else None)
-        for b in (self.listen, self.listen_tuned):
-            b.setIcon(theme.icon("stop" if playing else "play"))
-        self.listen_tuned.setText("Arrêter" if playing else "Écouter")
-        self.listen_tuned.setEnabled(self.listen.isEnabled())
+        self.listen.setIcon(theme.icon("stop" if playing else "play"))
         reading = self.job == "speak"
         self.listen.setText("Arrêter" if playing else "Écouter le début" if reading else
                             "Écouter" if self.sound else "Écouter la voix")
