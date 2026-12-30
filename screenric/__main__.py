@@ -1,5 +1,6 @@
 import ctypes
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -23,8 +24,24 @@ def prepare_linux():
         os.environ.setdefault("QT_QPA_PLATFORMTHEME", "xdgdesktopportal")
 
 
+def prepare_sound():
+    """Qt parle à PipeWire, mais n'y voit pas les écouteurs Bluetooth d'Ubuntu 26.04 : leur sortie n'annonce
+    pas de fréquence, et le son partait ailleurs. Le service PulseAudio de PipeWire, lui, les montre."""
+    if not sys.platform.startswith("linux") or "PULSE_SERVER" in os.environ:
+        return
+    folder = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    try:
+        with socket.socket(socket.AF_UNIX) as service:
+            service.settimeout(1)
+            service.connect(f"{folder}/pulse/native")
+    except OSError:  # service absent ou arrêté : Qt choisit
+        return
+    os.environ.setdefault("QT_AUDIO_BACKEND", "pulseaudio")
+
+
 def main():
     prepare_linux()
+    prepare_sound()
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
