@@ -1,5 +1,9 @@
 Light screen recorder with a built-in video editor.
 
+**New in 0.4.4**
+
+- **Bluetooth earphones work on Ubuntu 26.04.** ScreenRic did not see them, and the sound came out of the computer instead.
+
 **New in 0.4.3**
 
 - **Speed, tone and intonation are now right under "Créer la voix off"**, on the same page as the text.
